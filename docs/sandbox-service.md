@@ -34,9 +34,9 @@ JSON mutation methods accept `extra_body`. Extra values override method values.
 | `templates` | `create(name, image, description)`, `list(limit, offset)`, `retrieve(template_id)`, `delete(template_id)` |
 | `flavors` | `list(limit, offset)` |
 | `operations` | `retrieve(operation_id)`, `wait(operation_id, timeout_seconds=600, poll_interval_seconds=2)` |
-| `commands` | `create(krn_id, cmd, cwd, env, user, timeout_seconds)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, command_id, stdout_offset, stderr_offset, max_bytes)`, `kill(krn_id, command_id)` |
+| [`commands`](#background-commands) | `create(krn_id, cmd, cwd, env, user, timeout_seconds)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, command_id, stdout_offset, stderr_offset, max_bytes)`, `kill(krn_id, command_id)` |
 | `files` | `upload(krn_id, path, content)`, `download(krn_id, path)` |
-| `network` | `retrieve(krn_id)`, `update(krn_id, network)` |
+| [`network`](#network-policy-changes-and-enforcement) | `retrieve(krn_id)`, `update(krn_id, network)` |
 | `ports` | `expose(krn_id, port, access)`, `list(krn_id, limit, offset)`, `close(krn_id, port)` |
 | `terminal` | `create_ticket(krn_id)` |
 
@@ -146,22 +146,260 @@ All HTTP methods offer both `resource.with_raw_response.method(...)` and
 `.parse()`. The matching `with_streaming_response` forms are context managers.
 These wrappers do not apply to `operations.wait`.
 
-## Background commands, networking, ports, and terminals
+## Background commands
 
-Background commands return immediately. Poll `commands.retrieve` using the
-returned `stdout_offset` and `stderr_offset` to read new output. These are byte
-offsets, not Python character counts. Status can become `exited`, `killed`,
-`timed_out`, or `lost`; use `commands.kill` to terminate a running command.
+Use `client.sandbox.commands` to run a command without holding the create request
+open until the command exits. The sandbox must already be `ACTIVE`. Every method
+requires the sandbox's `krn_id` and `x_region`; `retrieve` and `kill` also require
+the `command_id` returned by `create`. Arguments in the following table are
+keyword-only. REST paths are relative to `/sandbox/v1`.
 
-`network.update` replaces the policy using PUT. Pass `network={}` to restore the
-platform policy. Both retrieval and update return a `NetworkResponse` whose
-`details` contains `egress`, `enforcement.status` (`pending`, `applied`, or
-`failed`), and optional `enforcement.applied_at`. Updates also return
-`details.operation_id`; pass that ID to `operations.wait` before depending on
-enforcement. Domain
-rules enforce DNS and subsequent connections; a wildcard does not cover the
-bare domain. Private and other platform-blocked destinations remain restricted
-by the server.
+| SDK method | REST endpoint | Result in `response.details` |
+|---|---|---|
+| `commands.create(krn_id=..., x_region=..., cmd=...)` | `POST /sandboxes/{krn_id}/commands` | Command metadata, including `command_id` and `status`. Optional inputs include `cwd`, `env`, `user`, and `timeout_seconds`. |
+| `commands.retrieve(krn_id=..., command_id=..., x_region=...)` | `GET /sandboxes/{krn_id}/commands/{command_id}` | Command metadata in `command`, output in `stdout`/`stderr`, next byte offsets, and total output sizes. Supports `stdout_offset`, `stderr_offset`, and `max_bytes`. |
+| `commands.list(krn_id=..., x_region=...)` | `GET /sandboxes/{krn_id}/commands` | One page in `commands`, with `total`, `limit`, and `offset`. Supports `limit` and `offset`. |
+| `commands.kill(krn_id=..., command_id=..., x_region=...)` | `POST /sandboxes/{krn_id}/commands/{command_id}/kill` | Updated command metadata. Use this to stop a running command. |
+
+### Start a command and read its output
+
+The examples below assume a configured `KrutrimClient` named `client`, an existing
+active sandbox KRN in `krn`, and its region in `region` (for example,
+`"In-Hyderabad-1"` for an existing production sandbox there). Use the sandbox's
+actual gateway and region; the examples do not create a sandbox.
+
+```python
+import sys
+import time
+
+started = client.sandbox.commands.create(
+    krn_id=krn,
+    x_region=region,
+    cmd="echo started; echo diagnostic >&2; sleep 5; echo done",
+    timeout_seconds=60,
+)
+command_id = started.details.command_id
+stdout_offset = stderr_offset = 0
+poll_until = time.monotonic() + 120
+
+while time.monotonic() < poll_until:
+    result = client.sandbox.commands.retrieve(
+        krn_id=krn,
+        command_id=command_id,
+        x_region=region,
+        stdout_offset=stdout_offset,
+        stderr_offset=stderr_offset,
+        max_bytes=4096,
+        timeout=10,
+    )
+    output = result.details
+    sys.stdout.write(output.stdout)
+    sys.stderr.write(output.stderr)
+    stdout_offset = output.stdout_offset
+    stderr_offset = output.stderr_offset
+
+    # A finished command can still have unread output in later pages.
+    finished = output.command.status != "running"
+    drained = stdout_offset >= output.stdout_size and stderr_offset >= output.stderr_size
+    if finished and drained:
+        print(output.command.status, output.command.exit_code)
+        break
+    time.sleep(1)
+else:
+    raise TimeoutError("Stopped polling; the command was not killed. Use commands.kill if needed.")
+```
+
+Always pass the returned offsets on the next read. They are **byte offsets**;
+do not calculate them with `len(stdout)` or `len(stderr)` on decoded strings.
+Continue reading until both streams are drained, even if the command has exited.
+Command states are `running`, `exited`, `killed`, `timed_out`, and `lost`. Inspect
+`exit_code` and optional `error` rather than treating a successful HTTP response
+as a successful guest command. An exit code may be absent while running or when
+no exit result is available.
+
+`timeout_seconds` controls guest execution. The ordinary `timeout` option controls
+HTTP I/O. The example's local polling budget is checked between requests; it does
+not replace HTTP timeouts. Stopping polling does not terminate the command.
+
+### List commands or stop a running command
+
+```python
+page = client.sandbox.commands.list(
+    krn_id=krn, x_region=region, limit=20, offset=0
+)
+for command in page.details.commands:
+    print(command.command_id, command.status, command.cmd)
+
+# command_to_stop must identify a command that you intend to terminate.
+stopped = client.sandbox.commands.kill(
+    krn_id=krn, command_id=command_to_stop, x_region=region
+)
+print(stopped.details.status)
+```
+
+Lists return a single page; request subsequent pages explicitly. Commands use
+command IDs, not operation IDs: poll `commands.retrieve`, not `operations.wait`.
+
+### Async commands
+
+The same methods and response fields are available through `AsyncKrutrimClient`.
+Await each HTTP call. For a polling loop, retain the same byte-offset and
+output-draining checks and use `await asyncio.sleep(...)` between reads.
+
+```python
+async def inspect_commands(async_client, krn, region):
+    page = await async_client.sandbox.commands.list(
+        krn_id=krn, x_region=region, limit=20, offset=0
+    )
+    for command in page.details.commands:
+        output = await async_client.sandbox.commands.retrieve(
+            krn_id=krn,
+            command_id=command.command_id,
+            x_region=region,
+            stdout_offset=0,
+            stderr_offset=0,
+            max_bytes=4096,
+        )
+        print(command.command_id, output.details.command.status)
+
+# Inside an async function, start or explicitly terminate a command with:
+# started = await async_client.sandbox.commands.create(
+#     krn_id=krn, x_region=region, cmd="sleep 60", timeout_seconds=60
+# )
+# await async_client.sandbox.commands.kill(
+#     krn_id=krn, command_id=started.details.command_id, x_region=region
+# )
+```
+
+## Network policy changes and enforcement
+
+`client.sandbox.network.update` uses `PUT` to **replace** the policy, not patch
+individual rules. Pass `network={}` to restore platform defaults. Both `update`
+and `retrieve` return a typed `NetworkResponse` in which `details` contains:
+
+| Field | Meaning |
+|---|---|
+| `egress` | The policy's `default_action`, `allow`, and `deny` rules, when returned. |
+| `enforcement.status` | `pending`, `applied`, or `failed`, when enforcement information is returned. |
+| `enforcement.applied_at` | Optional application timestamp in Unix seconds. |
+| `operation_id` | Optional operation ID returned for an asynchronous policy change. |
+
+Enforcement is asynchronous. A successful update response acknowledges the
+change; it does **not** mean the policy has already been applied. A typical
+response has the following `details` (other envelope fields are omitted):
+
+```json
+{
+  "details": {
+    "egress": {
+      "default_action": "deny",
+      "allow": ["pypi.org", "files.pythonhosted.org"]
+    },
+    "enforcement": {"status": "pending"},
+    "operation_id": "<operation_id>"
+  }
+}
+```
+
+`enforcement` is an object: the status is `details.enforcement.status`, not a
+string value directly under `enforcement`. `pending` is expected while the change
+is being applied. Only `applied` confirms enforcement; `failed` must not be treated
+as success merely because it is no longer pending. Optional fields can be absent;
+missing enforcement information does not establish that a policy is applied.
+
+### Update, wait, and confirm enforcement
+
+This example changes the egress policy of the existing sandbox. Wait for any
+returned operation, then re-read the policy before depending on the new rules.
+The enforcement check remains explicit even after an operation succeeds.
+
+```python
+import time
+
+updated = client.sandbox.network.update(
+    krn_id=krn,
+    x_region=region,
+    network={
+        "egress": {
+            "default_action": "deny",
+            "allow": ["pypi.org", "files.pythonhosted.org"],
+        }
+    },
+)
+if updated.details.enforcement is not None:
+    print(updated.details.enforcement.status)  # Often "pending" initially.
+
+if updated.details.operation_id is not None:
+    client.sandbox.operations.wait(
+        updated.details.operation_id,
+        x_region=region,
+        timeout_seconds=60,
+        poll_interval_seconds=2,
+    )
+
+# This confirmation budget is separate from the operation wait above.
+confirm_until = time.monotonic() + 60
+while time.monotonic() < confirm_until:
+    current = client.sandbox.network.retrieve(krn_id=krn, x_region=region, timeout=10)
+    enforcement = current.details.enforcement
+    if enforcement is None:
+        raise RuntimeError("Enforcement status is unavailable; cannot confirm the policy is applied.")
+    if enforcement.status == "failed":
+        raise RuntimeError("Network policy enforcement failed.")
+    if enforcement.status == "applied":
+        print("Policy applied", enforcement.applied_at)
+        break
+    time.sleep(2)
+else:
+    raise TimeoutError("Policy is still pending; stopped waiting without cancelling the change.")
+```
+
+The confirmation budget is checked between HTTP requests; `timeout` separately controls HTTP I/O. Serialize policy
+changes to the same sandbox while waiting and confirming, so another update does
+not replace the policy being checked.
+
+`operations.wait` returns the final operation envelope on success. It raises
+`SandboxOperationError` on operation failure or `SandboxOperationTimeoutError`
+when its total deadline expires. These exceptions are exported from
+`krutrim_client`; HTTP errors propagate through the usual HTTP exception classes.
+A timeout does not cancel the operation or revert the policy. If waiting fails,
+inspect the operation and re-read the policy before deciding whether to retry.
+If no operation ID is supplied, retrieve the policy to check enforcement directly.
+Alternatively, poll `operations.retrieve(operation_id=..., x_region=...)` yourself
+and inspect `response.details.state`.
+
+### Async network updates
+
+The async sequence is also update, wait, and retrieve. This example makes a
+single confirmation read; if it is still pending, it reports that explicitly
+rather than assuming the operation's success means enforcement is applied.
+For repeated confirmation reads, use a bounded loop and `await asyncio.sleep(2)`.
+
+```python
+async def restore_platform_network(async_client, krn, region):
+    updated = await async_client.sandbox.network.update(
+        krn_id=krn, x_region=region, network={}
+    )
+    if updated.details.operation_id is not None:
+        await async_client.sandbox.operations.wait(
+            updated.details.operation_id, x_region=region, timeout_seconds=60
+        )
+    current = await async_client.sandbox.network.retrieve(krn_id=krn, x_region=region)
+    enforcement = current.details.enforcement
+    if enforcement is None:
+        raise RuntimeError("Enforcement status is unavailable; policy application is unconfirmed.")
+    if enforcement.status == "failed":
+        raise RuntimeError("Network policy enforcement failed.")
+    if enforcement.status != "applied":
+        raise RuntimeError("Network policy is still pending; retrieve it again before relying on it.")
+    return current
+```
+
+Domain rules enforce DNS and subsequent connections; a wildcard does not cover
+the bare domain. Private and other platform-blocked destinations remain
+restricted by the server.
+
+## Ports and terminals
 
 Token ports return a credential URL only from `ports.expose`. Store
 `response.details.url` securely; lists cannot recover it. Private ports omit
