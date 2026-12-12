@@ -7,7 +7,7 @@ from typing_extensions import Literal, Required, TypedDict
 
 
 class EgressParams(TypedDict, total=False):
-    default_action: Required[Literal["allow", "deny"]]
+    default_action: Required[Literal["allow", "deny", "default"]]
     allow: List[str]
     deny: List[str]
 
@@ -24,6 +24,12 @@ class SandboxCreateParams(TypedDict, total=False):
     ttl_seconds: int
     env: Dict[str, str]
     network: NetworkPolicyParams
+
+
+class SandboxForkParams(TypedDict, total=False):
+    name: str
+    mode: Literal["memory", "disk"]
+    ttl_seconds: int
 
 
 class TemplateCreateParams(TypedDict, total=False):

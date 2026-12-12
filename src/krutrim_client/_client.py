@@ -35,7 +35,7 @@ from .resources.kcm import tags, certs
 from .resources.kks import kks
 from .resources.kos import kos
 from .resources.kpod import kpod
-from .resources.sandbox import (
+from .resources.sandbox_service.sandbox import (
     SandboxResource,
     AsyncSandboxResource,
     SandboxResourceWithRawResponse,

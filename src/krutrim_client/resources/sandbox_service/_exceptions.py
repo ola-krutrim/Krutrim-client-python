@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from typing import Optional
+from urllib.parse import unquote
 
 import httpx
 
-from ..._exceptions import KrutrimClientError
+from ..._exceptions import APITimeoutError, KrutrimClientError
 from ...types.sandbox_service import OperationResponse
 
 
@@ -34,3 +35,21 @@ class SandboxStreamError(KrutrimClientError):
         self.event = event
         self.response = response
         super().__init__(message)
+
+
+class SandboxForkTimeoutError(APITimeoutError):
+    """Server-waiting fork lost its acknowledgement; the child may still exist."""
+
+    def __init__(self, request: httpx.Request, *, source_krn_id: str, child_name: Optional[str]) -> None:
+        super().__init__(request)
+        self.source_krn_id = unquote(source_krn_id)
+        self.child_name = child_name
+        self.idempotency_key = request.headers.get("idempotency-key")
+        # There is no response from which to obtain a child KRN/operation ID.
+        self.message = (
+            "Fork response timed out; server work was not cancelled and a child may exist. "
+            "Inspect the sandbox list for the requested child name and forked_from source KRN, "
+            "or retry the unchanged request later with this exception's idempotency_key. "
+            "No automatic retry was made."
+        )
+        self.args = (self.message,)

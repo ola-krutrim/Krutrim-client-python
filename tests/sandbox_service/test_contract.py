@@ -145,6 +145,120 @@ CASES: list[tuple[Any, ...]] = [
     ),
     (
         "sandboxes",
+        "fork",
+        "POST",
+        f"/sandboxes/{KRN}/fork",
+        {
+            "krn_id": KRN,
+        },
+        {},
+        {},
+        SandboxResponse,
+        {
+            **SBOX,
+            "krn_id": KRN + "-child",
+            "status": "FORKING",
+            "forked_from": KRN,
+            "ports": [],
+            "operation_id": "op-fork",
+        },
+    ),
+    (
+        "sandboxes",
+        "fork",
+        "POST",
+        f"/sandboxes/{KRN}/fork",
+        {"krn_id": KRN, "name": "memory-child", "mode": "memory", "ttl_seconds": 600},
+        {"name": "memory-child", "mode": "memory", "ttl_seconds": 600},
+        {},
+        SandboxResponse,
+        {
+            **SBOX,
+            "krn_id": KRN + "-child",
+            "status": "FORKING",
+            "forked_from": KRN,
+            "ports": [],
+            "operation_id": "op-fork",
+        },
+    ),
+    (
+        "sandboxes",
+        "fork",
+        "POST",
+        f"/sandboxes/{KRN}/fork",
+        {"krn_id": KRN, "mode": "disk"},
+        {"mode": "disk"},
+        {},
+        SandboxResponse,
+        {
+            **SBOX,
+            "krn_id": KRN + "-child",
+            "status": "FORKING",
+            "forked_from": KRN,
+            "ports": [],
+            "operation_id": "op-fork",
+        },
+    ),
+    (
+        "sandboxes",
+        "fork",
+        "POST",
+        f"/sandboxes/{KRN}/fork",
+        {"krn_id": KRN, "mode": "memory", "wait": True},
+        {"mode": "memory"},
+        {"wait": "true"},
+        SandboxResponse,
+        {
+            **SBOX,
+            "krn_id": KRN + "-child",
+            "status": "ACTIVE",
+            "forked_from": KRN,
+            "ports": [],
+            "operation_id": "op-fork",
+        },
+    ),
+    (
+        "sandboxes",
+        "fork",
+        "POST",
+        f"/sandboxes/{KRN}/fork",
+        {"krn_id": KRN, "mode": "disk", "wait": False},
+        {"mode": "disk"},
+        {"wait": "false"},
+        SandboxResponse,
+        {
+            **SBOX,
+            "krn_id": KRN + "-child",
+            "status": "FORKING",
+            "forked_from": KRN,
+            "ports": [],
+            "operation_id": "op-fork",
+        },
+    ),
+    (
+        "sandboxes",
+        "pause",
+        "POST",
+        f"/sandboxes/{KRN}/pause",
+        {"krn_id": KRN},
+        {},
+        {},
+        SandboxResponse,
+        {**SBOX, "status": "PAUSING", "operation_id": "op-1", "allowed_actions": ["delete"]},
+    ),
+    (
+        "sandboxes",
+        "resume",
+        "POST",
+        f"/sandboxes/{KRN}/resume",
+        {"krn_id": KRN},
+        {},
+        {},
+        SandboxResponse,
+        {**SBOX, "status": "RESUMING", "operation_id": "op-1", "allowed_actions": ["delete"]},
+    ),
+    (
+        "sandboxes",
         "stop",
         "POST",
         f"/sandboxes/{KRN}/stop",
@@ -373,6 +487,21 @@ CASES: list[tuple[Any, ...]] = [
         },
     ),
     (
+        "network",
+        "update",
+        "PUT",
+        f"/sandboxes/{KRN}/network",
+        {"krn_id": KRN, "network": {"egress": {"default_action": "default"}}},
+        {"egress": {"default_action": "default"}},
+        {},
+        NetworkResponse,
+        {
+            "egress": {"default_action": "default"},
+            "enforcement": {"status": "pending"},
+            "operation_id": "op-reset",
+        },
+    ),
+    (
         "ports",
         "expose",
         "POST",
@@ -433,7 +562,15 @@ def response_for(case: Any) -> httpx.Response:
             content=BINARY,
             headers={"content-type": "application/octet-stream", "content-length": str(len(BINARY))},
         )
-    status = 202 if "operation_id" in case[8] else 201 if case[1] in ("expose", "create_ticket") else 200
+    status = (
+        201
+        if case[1] == "fork" and case[4].get("wait")
+        else 202
+        if "operation_id" in case[8]
+        else 201
+        if case[1] in ("expose", "create_ticket")
+        else 200
+    )
     return httpx.Response(
         status, json={"code": "Resource.Action", "message": "accepted", "details": case[8]}, headers={"X-Test": "yes"}
     )
@@ -471,6 +608,16 @@ def check_model(result: Any, case: Any) -> None:
     if case[7] is SandboxResponse:
         assert details.env == ["GREETING"]
         assert details.created_at == 1.25
+    if case[0] == "sandboxes" and case[1] in ("pause", "resume"):
+        assert details.status == case[8]["status"]
+        assert details.operation_id == "op-1"
+        assert details.allowed_actions == ["delete"]
+    if case[0] == "sandboxes" and case[1] == "fork":
+        assert details.krn_id == KRN + "-child"
+        assert details.forked_from == KRN
+        assert details.status == case[8]["status"]
+        assert details.operation_id == "op-fork"
+        assert details.ports == []
     if "List" in case[7].__name__:
         assert (details.total, details.limit, details.offset) == (1, 5, 0)
     if case[7] is PortListResponse:

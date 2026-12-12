@@ -51,9 +51,7 @@ from .sshkey import (
     SshkeysResourceWithStreamingResponse,
     AsyncSshkeysResourceWithStreamingResponse,
 )
-from .sandbox import (
-    Sandbox,
-    AsyncSandbox,
+from .sandbox_service.sandbox import (
     SandboxResource,
     AsyncSandboxResource,
     SandboxResourceWithRawResponse,
@@ -141,8 +139,6 @@ __all__ = [
     "AsyncAsgResourceWithRawResponse",
     "AsgResourceWithStreamingResponse",
     "AsyncAsgResourceWithStreamingResponse",
-    "Sandbox",
-    "AsyncSandbox",
     "SandboxResource",
     "AsyncSandboxResource",
     "SandboxResourceWithRawResponse",
