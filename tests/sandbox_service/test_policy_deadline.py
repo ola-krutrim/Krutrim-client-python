@@ -19,7 +19,9 @@ REGION = "In-Bangalore-1"
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("reset", [False, True])
 async def test_network_policy_update_response(asynchronous: bool, reset: bool) -> None:
-    policy: dict[str, Any] = {} if reset else {"egress": {"default_action": "deny", "allow": ["example.com"]}}
+    policy: dict[str, Any] = {"egress": {"default_action": "default" if reset else "deny"}}
+    if not reset:
+        policy["egress"]["allow"] = ["example.com"]
     details = {**policy, "enforcement": {"status": "pending"}, "operation_id": "op-network"}
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -48,7 +50,8 @@ async def test_network_policy_update_response(asynchronous: bool, reset: bool) -
         assert result.details.enforcement.status == "pending"
         assert result.details.operation_id == "op-network"
         if reset:
-            assert result.details.egress is None
+            assert result.details.egress is not None
+            assert result.details.egress.default_action == "default"
         else:
             assert result.details.egress is not None
             assert result.details.egress.allow == ["example.com"]
@@ -159,3 +162,43 @@ def test_sync_wait_closes_progressing_custom_transport() -> None:
         with pytest.raises(SandboxOperationTimeoutError):
             client.sandbox.operations.wait("op-1", x_region=REGION, timeout_seconds=0.05)
         assert closed.wait(timeout=0.5)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_empty_network_policy_preserves_service_error(asynchronous: bool) -> None:
+    from krutrim_client import BadRequestError
+
+    error = {
+        "code": "invalid_network_policy",
+        "message": "egress is required; set egress.default_action to allow, deny, or default",
+    }
+    existing = {"egress": {"default_action": "deny"}, "enforcement": {"status": "applied"}}
+    methods: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        methods.append(request.method)
+        if request.method == "PUT":
+            assert json.loads(request.content) == {}
+            return httpx.Response(400, json=error)
+        return httpx.Response(200, json={"code": "Network.Get", "details": existing})
+
+    client_cls: Any = AsyncKrutrimClient if asynchronous else KrutrimClient
+    http_cls: Any = httpx.AsyncClient if asynchronous else httpx.Client
+    client = client_cls(api_key="test", http_client=http_cls(transport=httpx.MockTransport(handle)))
+    try:
+        with pytest.raises(BadRequestError) as caught:
+            response = client.sandbox.network.update(krn_id="krn-test", x_region=REGION, network={})
+            if asynchronous:
+                await response
+        assert caught.value.status_code == 400
+        assert caught.value.body == error
+        current = client.sandbox.network.retrieve(krn_id="krn-test", x_region=REGION)
+        if asynchronous:
+            current = await current
+        assert current.details.egress.default_action == "deny"
+        assert methods == ["PUT", "GET"]  # No fallback reset or retry after the rejected request.
+    finally:
+        if asynchronous:
+            await client.close()
+        else:
+            client.close()

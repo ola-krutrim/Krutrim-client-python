@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Dict
+from typing_extensions import Literal
 
 import httpx
 
@@ -15,6 +16,8 @@ from ..._response import (
     async_to_raw_response_wrapper,
     async_to_streamed_response_wrapper,
 )
+from ._exceptions import SandboxForkTimeoutError
+from ..._exceptions import APITimeoutError
 from ...types.sandbox_service import (
     ExecResponse,
     SandboxStatus,
@@ -180,6 +183,102 @@ class SandboxesResource(SyncAPIResource):
             idempotency_key=idempotency_key,
         )
         return self._post(f"{PREFIX}/sandboxes/{krn_id}/start", cast_to=SandboxResponse, options=options, body=body)
+
+    def fork(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        name: str | NotGiven = NOT_GIVEN,
+        mode: Literal["memory", "disk"] | NotGiven = NOT_GIVEN,
+        ttl_seconds: int | NotGiven = NOT_GIVEN,
+        wait: bool | NotGiven = NOT_GIVEN,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/fork. Returns a new child sandbox; mode defaults to memory. Pass wait=True to wait server-side for ACTIVE (600s default read timeout; no automatic retries), otherwise poll the returned operation."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.fork",
+            x_region=x_region,
+            body={"name": name, "mode": mode, "ttl_seconds": ttl_seconds},
+            query={"wait": wait},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        try:
+            return self._post(f"{PREFIX}/sandboxes/{krn_id}/fork", cast_to=SandboxResponse, options=options, body=body)
+        except APITimeoutError as exc:
+            if (extra_query or {}).get("wait", wait) is not True:
+                raise
+            child_name = body.get("name")
+            raise SandboxForkTimeoutError(
+                exc.request, source_krn_id=krn_id, child_name=child_name if isinstance(child_name, str) else None
+            ) from exc
+
+    def pause(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/pause. Keeps memory, running processes, and files. Returns immediately; poll the operation before dependent actions."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.pause",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return self._post(f"{PREFIX}/sandboxes/{krn_id}/pause", cast_to=SandboxResponse, options=options, body=body)
+
+    def resume(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/resume. Resumes a PAUSED sandbox; boots a DOWN sandbox from disk. Returns immediately; poll the operation before dependent actions."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.resume",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return self._post(f"{PREFIX}/sandboxes/{krn_id}/resume", cast_to=SandboxResponse, options=options, body=body)
 
     def stop(
         self,
@@ -531,6 +630,108 @@ class AsyncSandboxesResource(AsyncAPIResource):
             f"{PREFIX}/sandboxes/{krn_id}/start", cast_to=SandboxResponse, options=options, body=body
         )
 
+    async def fork(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        name: str | NotGiven = NOT_GIVEN,
+        mode: Literal["memory", "disk"] | NotGiven = NOT_GIVEN,
+        ttl_seconds: int | NotGiven = NOT_GIVEN,
+        wait: bool | NotGiven = NOT_GIVEN,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/fork. Returns a new child sandbox; mode defaults to memory. Pass wait=True to wait server-side for ACTIVE (600s default read timeout; no automatic retries), otherwise poll the returned operation."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.fork",
+            x_region=x_region,
+            body={"name": name, "mode": mode, "ttl_seconds": ttl_seconds},
+            query={"wait": wait},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        try:
+            return await self._post(
+                f"{PREFIX}/sandboxes/{krn_id}/fork", cast_to=SandboxResponse, options=options, body=body
+            )
+        except APITimeoutError as exc:
+            if (extra_query or {}).get("wait", wait) is not True:
+                raise
+            child_name = body.get("name")
+            raise SandboxForkTimeoutError(
+                exc.request, source_krn_id=krn_id, child_name=child_name if isinstance(child_name, str) else None
+            ) from exc
+
+    async def pause(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/pause. Keeps memory, running processes, and files. Returns immediately; poll the operation before dependent actions."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.pause",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return await self._post(
+            f"{PREFIX}/sandboxes/{krn_id}/pause", cast_to=SandboxResponse, options=options, body=body
+        )
+
+    async def resume(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        extra_body: Body | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxResponse:
+        """POST /sandbox/v1/sandboxes/{krn_id}/resume. Resumes a PAUSED sandbox; boots a DOWN sandbox from disk. Returns immediately; poll the operation before dependent actions."""
+        krn_id = identifier(krn_id, "krn_id")
+        body, options = prepare(
+            self._client,
+            action="sandboxes.resume",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=extra_body,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return await self._post(
+            f"{PREFIX}/sandboxes/{krn_id}/resume", cast_to=SandboxResponse, options=options, body=body
+        )
+
     async def stop(
         self,
         *,
@@ -736,6 +937,9 @@ class SandboxesResourceWithRawResponse:
         self.retrieve = to_raw_response_wrapper(resource.retrieve)
         self.delete = to_raw_response_wrapper(resource.delete)
         self.start = to_raw_response_wrapper(resource.start)
+        self.fork = to_raw_response_wrapper(resource.fork)
+        self.pause = to_raw_response_wrapper(resource.pause)
+        self.resume = to_raw_response_wrapper(resource.resume)
         self.stop = to_raw_response_wrapper(resource.stop)
         self.extend = to_raw_response_wrapper(resource.extend)
         self.resize = to_raw_response_wrapper(resource.resize)
@@ -751,6 +955,9 @@ class SandboxesResourceWithStreamingResponse:
         self.retrieve = to_streamed_response_wrapper(resource.retrieve)
         self.delete = to_streamed_response_wrapper(resource.delete)
         self.start = to_streamed_response_wrapper(resource.start)
+        self.fork = to_streamed_response_wrapper(resource.fork)
+        self.pause = to_streamed_response_wrapper(resource.pause)
+        self.resume = to_streamed_response_wrapper(resource.resume)
         self.stop = to_streamed_response_wrapper(resource.stop)
         self.extend = to_streamed_response_wrapper(resource.extend)
         self.resize = to_streamed_response_wrapper(resource.resize)
@@ -766,6 +973,9 @@ class AsyncSandboxesResourceWithRawResponse:
         self.retrieve = async_to_raw_response_wrapper(resource.retrieve)
         self.delete = async_to_raw_response_wrapper(resource.delete)
         self.start = async_to_raw_response_wrapper(resource.start)
+        self.fork = async_to_raw_response_wrapper(resource.fork)
+        self.pause = async_to_raw_response_wrapper(resource.pause)
+        self.resume = async_to_raw_response_wrapper(resource.resume)
         self.stop = async_to_raw_response_wrapper(resource.stop)
         self.extend = async_to_raw_response_wrapper(resource.extend)
         self.resize = async_to_raw_response_wrapper(resource.resize)
@@ -781,6 +991,9 @@ class AsyncSandboxesResourceWithStreamingResponse:
         self.retrieve = async_to_streamed_response_wrapper(resource.retrieve)
         self.delete = async_to_streamed_response_wrapper(resource.delete)
         self.start = async_to_streamed_response_wrapper(resource.start)
+        self.fork = async_to_streamed_response_wrapper(resource.fork)
+        self.pause = async_to_streamed_response_wrapper(resource.pause)
+        self.resume = async_to_streamed_response_wrapper(resource.resume)
         self.stop = async_to_streamed_response_wrapper(resource.stop)
         self.extend = async_to_streamed_response_wrapper(resource.extend)
         self.resize = async_to_streamed_response_wrapper(resource.resize)

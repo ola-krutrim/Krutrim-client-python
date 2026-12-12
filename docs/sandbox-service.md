@@ -1,25 +1,23 @@
-# Sandbox service APIs (new in 0.8.9)
+# Sandbox service APIs
 
 Use an IAM bearer token with the existing `api_key` option or
 `KRUTRIMCLIENT_API_KEY`. Set the gateway **origin** as the client base URL; resource
-methods add `/sandbox/v1`. Pass `x_region="In-Bangalore-1"` on each
-call. The gateway establishes account/customer identity. The SDK does not send
-identity headers on your behalf or refresh expired tokens.
+methods add `/sandbox/v1`. Use
+`https://cloud.olakrutrim.com` (the default API origin). Pass the sandbox's actual region as `x_region`
+on each call (for example, `In-Hyderabad-1`). The gateway establishes
+account/customer identity. The SDK does not send identity headers on your behalf
+or refresh expired tokens.
 
-This integration provides the sandbox service customer contract. It includes gateway customer HTTP APIs, SSE exec, and terminal
-tickets. Admin, billing, identity/events, WebSocket clients, and arbitrary port
-proxy requests are outside this interface.
+This integration provides the Sandbox service customer HTTP APIs, SSE exec and
+terminal tickets. Admin, billing, identity/events, WebSocket clients and arbitrary
+port-proxy requests are outside this interface.
 
-The existing `client.sandbox.api`, `client.sandbox.create`, and
-`client.sandbox.connect` interfaces remain available in this release. They are
-planned for deprecation in the next release. The resources below use the new
-service contract; they do not redirect existing calls. Import their request and
-response types from `krutrim_client.types.sandbox_service`. Existing types under
-`krutrim_client.types.sandbox` keep their published meaning.
+Version 0.9.0 removes the legacy `client.sandbox.create`, `connect`, `.api` and
+bound Sandbox handles following the 0.8.9 notice. Use the resources below and
+import request/response types from `krutrim_client.types.sandbox_service`.
+See the [migration guide](sandbox-migration.md) before upgrading. Client exit
+closes HTTP connections; sandbox deletion and operation polling are explicit.
 
-Production uses `base_url="https://cloud.olakrutrim.com"` (also the existing
-public client's default). Existing API-key and base-URL environment aliases
-and conflict checks remain supported.
 
 ## Resources
 
@@ -30,7 +28,7 @@ JSON mutation methods accept `extra_body`. Extra values override method values.
 
 | Resource under `client.sandbox` | Methods and main arguments |
 |---|---|
-| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
+| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
 | `templates` | `create(name, image, description)`, `list(limit, offset)`, `retrieve(template_id)`, `delete(template_id)` |
 | `flavors` | `list(limit, offset)` |
 | `operations` | `retrieve(operation_id)`, `wait(operation_id, timeout_seconds=600, poll_interval_seconds=2)` |
@@ -51,25 +49,267 @@ Most timestamps are fractional Unix seconds. Terminal-ticket `expires_at` is an
 RFC 3339 string. Optional response fields remain optional, and additional server
 fields are preserved by the SDK models.
 
+## Choose a flavor for your region
+
+Flavor IDs are regional catalog values, not portable size aliases. Before
+`create` or `resize`, list the flavors using the same gateway and `x_region` as
+the planned mutation. Inspect the IDs, resources, and prices and choose explicitly:
+
+```python
+# With a configured client and the target region in region:
+page = client.sandbox.flavors.list(x_region=region, limit=0)
+for flavor in page.details.flavors:
+    print(flavor.id, flavor.vcpus, flavor.ram_gib, flavor.cost, flavor.currency, flavor.unit)
+```
+
+Pass the chosen `flavor.id` as `flavor=...`; do not substitute its display name
+or assume `sandbox-medium` exists in every region. For example, Hyderabad may
+return `sandbox-medium-hyd`, `sandbox-large-hyd`, or `sandbox-x-large-hyd`.
+Always use the current response rather than hardcoding that example catalog.
+An empty list means there is no flavor to select from that response; do not issue
+create/resize with a guessed ID. The server still decides catalog availability,
+quota, balance, and template compatibility at request time.
+
+For a complete create/wait/exec/delete workflow with an explicitly chosen flavor,
+see the [sync lifecycle example](../examples/sandbox_service/lifecycle.py).
+For pause/resume and operation polling, see [Pause and resume](#pause-and-resume),
+including its async example. Start and stop remain available alongside those methods.
+
 ## Operations and lifecycle
 
-Create/start/stop/resize/delete and network changes can enqueue work. Template
-builds also return an operation ID. Poll the operation, rather than interpreting
-the envelope's success message as completion. `operations.wait` returns the final
-operation envelope on success and raises `SandboxOperationError` on failure.
-Its `.operation` contains the last response. `SandboxOperationTimeoutError` holds
-`.operation_id` and the last `.operation` if available. Timing out does not cancel
-server work. HTTP errors propagate directly; polling requests disable internal
-retries to keep polling deadlines bounded. Async waits are cancellable.
+Create, pause, resume, start, stop, resize, delete, and network changes can enqueue
+work. Template builds also return an operation ID. Poll the operation rather than
+interpreting the envelope's success message as completion. `operations.wait`
+returns the final operation envelope on success and raises `SandboxOperationError`
+on failure. Its `.operation` contains the last response.
+`SandboxOperationTimeoutError` holds `.operation_id` and the last `.operation` if
+available. Timing out does not cancel server work. HTTP errors propagate directly;
+polling requests disable internal retries to keep polling deadlines bounded.
+Async waits are cancellable.
 
-Stop/start preserves snapshots of memory, processes, and disk. Resize preserves
-disk files but discards memory and running processes. `extend` adds its grant to
-the current expiry. TTL continues during stop/start; lifecycle calls do not reset
-it. Deletion or TTL expiry removes sandbox files.
+### Fork with memory or disk
+
+`client.sandbox.sandboxes.fork(krn_id=..., x_region=...)` creates a **new child**
+from an `ACTIVE` or `PAUSED` source using `POST /sandbox/v1/sandboxes/{krn_id}/fork`.
+The source is left in its original state. Choose the copy mode with `mode`:
+
+| `mode` | Child state copied from the source |
+|---|---|
+| `"memory"` (server default when omitted) | Memory, running processes, and disk files. A healthy running start command continues. |
+| `"disk"` | Disk files only. The child boots fresh, without the source's running processes or memory, and its configured start command runs again. |
+
+Optional `name` sets the child's name; omission or an empty name lets the server
+generate one. Optional `ttl_seconds` sets the child's own lifetime (server default
+3600 seconds). The TTL starts counting when the forked child becomes `ACTIVE`;
+time spent in `FORKING` does not consume it. The child does not inherit the
+source's expiry. `ttl_seconds` must be an integer of at least 60 seconds; the
+deployment's maximum is enforced by the server. Fork does not resize the child:
+flavor, template, environment, and network policy are inherited.
+
+The child has its own KRN, billing and network identity, consumes its own sandbox
+quota slot, and can incur compute charges. Ports and token URLs are **not** copied;
+expose any required ports on the child separately. `details.forked_from` identifies
+the source KRN. It is `None` on older responses and non-forked sandboxes.
+
+By default, the call returns immediately with HTTP 202, the child in `FORKING`,
+and an operation ID. Poll that operation, then retrieve the **child KRN returned
+in the response**, not the source KRN:
+
+```python
+child = client.sandbox.sandboxes.fork(
+    krn_id=krn,                 # Source sandbox.
+    x_region=region,
+    name="memory-worker",
+    mode="memory",             # Use "disk" for a fresh boot from copied files.
+    ttl_seconds=600,
+)
+child_krn = child.details.krn_id
+if child.details.operation_id is None:
+    raise RuntimeError("No operation ID returned; retrieve the child to inspect its status.")
+client.sandbox.operations.wait(child.details.operation_id, x_region=region)
+current = client.sandbox.sandboxes.retrieve(krn_id=child_krn, x_region=region)
+print(current.details.krn_id, current.details.status, current.details.forked_from)
+```
+
+For a server-side wait instead, pass `wait=True`; it is serialized as the query
+parameter `?wait=true`, not a JSON body field. The normal completed response is
+HTTP 201 with the child `ACTIVE`. Inspect the returned status and operation ID;
+if the service returns 202, use the operation-polling flow above.
+
+For `wait=True`, automatic retries are disabled, including timeout and HTTP
+error retries, so a slow acknowledgement is not replayed into a misleading
+`409 idempotency_in_progress`. When the client uses the SDK's default timeout,
+the read phase is increased to **600 seconds** for this request only (the service's
+default inline wait can be nine minutes). Connect, write, and pool timeouts are
+unchanged. An explicit per-call `timeout` (including `None`) takes precedence;
+a non-default client timeout is also preserved. To force a particular timeout,
+including the usual 60-second value, pass it on the fork call. This is an HTTP
+read timeout, not a total operation deadline, and proxies may time out earlier.
+Omitted/false `wait` keeps the usual timeout and JSON-mutation retry behavior.
+These rules use the effective `wait` after `extra_query` overrides.
+
+A transport timeout while awaiting the response raises `SandboxForkTimeoutError`,
+which remains an `APITimeoutError`. Its `source_krn_id`, `child_name` (if requested),
+`idempotency_key`, and `request` help reconcile the outcome. No response means no
+known child KRN or operation ID; the SDK cannot recover or cancel them automatically.
+The child may still be running or eventually fail. Inspect sandbox list pages by
+requested name and `forked_from`, and retrieve any matching child to inspect its
+operation/status before cleanup. An empty listing is not proof that creation did
+not occur. Alternatively, retry the unchanged request later with the saved
+idempotency key; the service may report that it is still in progress. Do not use
+a fresh key to blindly create another child. Server/gateway HTTP errors remain
+normal HTTP exceptions and preserve any child/operation identifiers in their
+response bodies and headers.
+
+Prefer the default `wait=False` acceptance flow above when reliable early access
+to the child KRN and operation ID is required. Save both before polling; timing
+out or cancelling a wait never cancels the server's fork.
+
+```python
+from uuid import uuid4
+from krutrim_client import SandboxForkTimeoutError
+
+fork_key = str(uuid4())  # Save this before sending if retry/reconciliation is needed.
+try:
+    disk_child = client.sandbox.sandboxes.fork(
+        krn_id=krn, x_region=region, name="disk-worker", mode="disk", wait=True,
+        idempotency_key=fork_key,
+    )
+    print(disk_child.details.krn_id, disk_child.details.status)
+except SandboxForkTimeoutError as exc:
+    print("Outcome unknown; inspect child before retrying:", exc.source_krn_id, exc.child_name)
+    # exc.idempotency_key is also available when the SDK generated the key.
+    raise
+```
+
+`AsyncKrutrimClient` has the same method and options. Python async calls and the
+server-side `wait` option are independent: the following async call still gets
+202 immediately and then uses the SDK waiter:
+
+```python
+async def fork_disk(async_client, krn, region):
+    child = await async_client.sandbox.sandboxes.fork(
+        krn_id=krn, x_region=region, mode="disk"
+    )
+    if child.details.operation_id is None:
+        raise RuntimeError("No operation ID returned; retrieve the child to inspect its status.")
+    await async_client.sandbox.operations.wait(child.details.operation_id, x_region=region)
+    return await async_client.sandbox.sandboxes.retrieve(
+        krn_id=child.details.krn_id, x_region=region
+    )
+```
+
+All standard extra request options, caller-managed idempotency keys, and raw or
+streaming HTTP response wrappers apply to `fork`. A retry must keep the same mode,
+body, and `wait` query value when reusing a key. The server decides source state,
+ownership, balance, quota, and name conflicts. A `DOWN` source cannot be forked.
+Forking a forked sandbox currently returns `409 fork_of_fork_unsupported`; pausing
+one returns `409 fork_child_pause_unsupported`. The SDK preserves those errors and
+does not silently substitute stop, pause, or another copy mode. Start/stop remain
+available for a forked child as allowed by the server.
+
+An [executable fork example](../examples/sandbox_service/fork_sandbox.py) accepts
+`--mode memory` or `--mode disk`, an explicit gateway/region/source KRN, optional
+child name and TTL, and optional `--wait` for server-side waiting. A failed fork's
+child may remain visible as `FAILED`; inspect its `last_error` and follow your
+resource cleanup policy.
+
+### Pause and resume
+
+| SDK method | REST endpoint | Behavior |
+|---|---|---|
+| `sandboxes.start(krn_id=..., x_region=...)` | `POST /sandbox/v1/sandboxes/{krn_id}/start` | Resumes a `PAUSED` sandbox or boots a `DOWN` one from disk. |
+| `sandboxes.stop(krn_id=..., x_region=...)` | `POST /sandbox/v1/sandboxes/{krn_id}/stop` | Pauses or performs a real stop according to service configuration; forked children use a real stop. |
+| `sandboxes.pause(krn_id=..., x_region=...)` | `POST /sandbox/v1/sandboxes/{krn_id}/pause` | Queues a pause: `ACTIVE` → `PAUSING` → `PAUSED`, preserving memory, running processes, and disk files. |
+| `sandboxes.resume(krn_id=..., x_region=...)` | `POST /sandbox/v1/sandboxes/{krn_id}/resume` | Queues a resume: `PAUSED` → `RESUMING` → `ACTIVE`. A `DOWN` sandbox instead boots from disk through `STARTING`, without its former memory or processes. |
+
+All four lifecycle calls return a `SandboxResponse` immediately, normally with HTTP 202, a
+transitional `details.status`, and `details.operation_id`. They do not wait for the
+sandbox to settle. Every call requires keyword-only `krn_id` and `x_region`. Like
+other JSON mutations, they accept `idempotency_key`, `extra_headers`,
+`extra_query`, `extra_body`, and HTTP `timeout`. An automatically generated
+idempotency key is reused across transport retries. Use the same caller-managed
+key only when retrying the same logical action, not for a later pause/resume cycle.
+Raw and streaming HTTP response wrappers are available at resource and client
+level, for example `client.sandbox.sandboxes.with_raw_response.pause(...)` and
+`client.with_streaming_response.sandbox.sandboxes.resume(...)`.
+
+With a configured client, an existing sandbox KRN in `krn`, and its actual region
+in `region`, pause and then resume it as follows:
+
+```python
+paused = client.sandbox.sandboxes.pause(krn_id=krn, x_region=region)
+if paused.details.operation_id is None:
+    raise RuntimeError("Pause returned no operation ID; retrieve the sandbox to inspect its status.")
+client.sandbox.operations.wait(paused.details.operation_id, x_region=region)
+current = client.sandbox.sandboxes.retrieve(krn_id=krn, x_region=region)
+print(current.details.status, current.details.paused_at, current.details.paused_by)
+
+resumed = client.sandbox.sandboxes.resume(krn_id=krn, x_region=region)
+if resumed.details.operation_id is None:
+    raise RuntimeError("Resume returned no operation ID; retrieve the sandbox to inspect its status.")
+client.sandbox.operations.wait(resumed.details.operation_id, x_region=region)
+current = client.sandbox.sandboxes.retrieve(krn_id=krn, x_region=region)
+print(current.details.status, current.details.allowed_actions)
+```
+
+The same calls are available on `AsyncKrutrimClient`:
+
+```python
+async def pause_and_resume(async_client, krn, region):
+    for action in (async_client.sandbox.sandboxes.pause, async_client.sandbox.sandboxes.resume):
+        response = await action(krn_id=krn, x_region=region)
+        if response.details.operation_id is None:
+            raise RuntimeError("No operation ID returned; retrieve the sandbox to inspect its status.")
+        await async_client.sandbox.operations.wait(response.details.operation_id, x_region=region)
+        current = await async_client.sandbox.sandboxes.retrieve(krn_id=krn, x_region=region)
+        print(current.details.status, current.details.allowed_actions)
+```
+
+The server validates ownership, state, balance, quota, expiry, and which actions
+are currently supported. Their HTTP errors, including `409` for a forked sandbox
+that cannot be paused, propagate unchanged through the normal SDK exceptions.
+A failed pause or resume can restore the prior state and populate `last_error`;
+inspect the operation and retrieve the sandbox rather than assuming a failed
+transition leaves it in a new stable state.
+
+Sandbox responses expose optional pause metadata:
+
+- `paused_at`: when the sandbox was paused, in Unix seconds.
+- `paused_by`: `"pause"` or `"stop"`, identifying which action put it in `PAUSED`.
+- `allowed_actions`: the server's current list of action names. Refresh it after
+  each action instead of deriving available actions from `status`. The list may
+  contain actions outside the SDK's methods, so preserve the server's names.
+
+After resume or start, `paused_at` and `paused_by` are omitted by the service and
+read as `None` in the SDK. Older responses without these fields or
+`allowed_actions` also parse; missing `allowed_actions` is `None`, distinct from
+an explicitly empty list. List filters accept `PAUSING`, `PAUSED`, `RESUMING`, and
+other documented sandbox statuses.
+
+Pause does not reset or extend TTL. A paused sandbox is not billed for compute,
+still counts toward the sandbox limit, and can expire while paused. Exec,
+terminal connections, stats, and port requests are unavailable until it resumes.
+
+Pause/resume and stop/start remain separate SDK methods. Stop behavior depends on
+the service configuration: on R1, it normally pauses an active sandbox and sets
+`paused_by="stop"`; a real stop goes through `STOPPING` to `DOWN` and discards memory
+and running processes while keeping disk files. Forked sandboxes use a real stop
+because they cannot be paused yet. Start resumes a `PAUSED` sandbox or boots a
+`DOWN` one from disk. The SDK does not replace or redirect any of these calls.
+
+Resize preserves disk files but discards memory and running processes. `extend`
+adds its grant to the current expiry. Lifecycle calls do not reset expiry;
+deletion or TTL expiry removes sandbox files.
+
+An [executable pause/resume example](../examples/sandbox_service/pause_resume.py) accepts
+an explicit gateway, region, sandbox KRN, and `start`, `stop`, `pause`, or `resume` action; `--wait` waits for the
+operation and retrieves the resulting sandbox.
 
 ## Safe retries and errors
 
 Supported JSON mutations automatically get one idempotency key per invocation.
+Server-waiting fork calls (`wait=True`) disable automatic retries as described above.
 The same key is reused across internal retries. Pass `idempotency_key="..."` to
 reuse a key across separate invocations of the **same** action. Keys must have
 1–255 printable ASCII characters without spaces. The service retains them for
@@ -274,7 +514,14 @@ async def inspect_commands(async_client, krn, region):
 ## Network policy changes and enforcement
 
 `client.sandbox.network.update` uses `PUT` to **replace** the policy, not patch
-individual rules. Pass `network={}` to restore platform defaults. Both `update`
+individual rules. To restore platform defaults, pass
+`network={"egress": {"default_action": "default"}}`, which sends the reset payload
+`{"egress":{"default_action":"default"}}`. An empty HTTP body or `{}` is rejected
+with HTTP 400 `invalid_network_policy` ("egress is required") and leaves the
+existing policy in force. An empty policy is not a reset.
+
+Reset is asynchronous too: wait for the returned operation and confirm that
+`enforcement.status` is `applied` before relying on restored egress. Both `update`
 and `retrieve` return a typed `NetworkResponse` in which `details` contains:
 
 | Field | Meaning |
@@ -378,7 +625,7 @@ For repeated confirmation reads, use a bounded loop and `await asyncio.sleep(2)`
 ```python
 async def restore_platform_network(async_client, krn, region):
     updated = await async_client.sandbox.network.update(
-        krn_id=krn, x_region=region, network={}
+        krn_id=krn, x_region=region, network={"egress": {"default_action": "default"}}
     )
     if updated.details.operation_id is not None:
         await async_client.sandbox.operations.wait(
@@ -434,6 +681,6 @@ Frames include `ready`, `stdout`, `stderr`, `exit`, and `error`. Inputs can send
 `input`, `resize`, `signal`, `close_stdin`, and `ping`. Closing a terminal
 WebSocket ends its guest command, unlike disconnecting an SSE exec stream.
 
-Runnable examples in `examples/sandbox_service` use `argparse`, have no import-time API
+Runnable examples in `examples/sandbox` use `argparse`, have no import-time API
 calls, and require an explicit gateway. No live smoke tests are run by the test
 suite; its HTTP transports are mocked.

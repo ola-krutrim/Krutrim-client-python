@@ -551,7 +551,7 @@ def test_existing_json_and_multipart_requests_unchanged() -> None:
 
 def test_network_reset_and_extra_options() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content) == {}
+        assert json.loads(request.content) == {"egress": {"default_action": "default"}}
         assert request.headers.get_list("x-region") == [REGION]
         return httpx.Response(
             202,
@@ -563,7 +563,7 @@ def test_network_reset_and_extra_options() -> None:
         default_headers={"X-Region": "old"},
         http_client=httpx.Client(transport=httpx.MockTransport(handle)),
     ) as client:
-        client.sandbox.network.update(krn_id=KRN, x_region=REGION, network={})
+        client.sandbox.network.update(krn_id=KRN, x_region=REGION, network={"egress": {"default_action": "default"}})
 
 
 async def test_async_exec_cancellation_closes_connection() -> None:

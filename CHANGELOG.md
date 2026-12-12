@@ -8,6 +8,40 @@ of them cannot be reconstructed from this repository. The tags are being added
 retroactively from the `releaseversion` commits; until that is done, treat PyPI
 as the record of what exists and this file as the record of what changed.
 
+## 0.9.0 — Unreleased
+
+### Added and fixed — Sandbox service APIs
+
+- Add sync/async pause/resume alongside separate start/stop methods, typed pause
+  metadata, and lifecycle guidance.
+- Add memory/disk fork, typed `forked_from`, child TTL/mode/name options and
+  operation polling/server-side wait. Child TTL starts when it becomes ACTIVE;
+  time spent FORKING does not consume it.
+- Fix inline fork waits: 600-second default read phase, no automatic replay,
+  preserved explicit timeout overrides, and exported `SandboxForkTimeoutError`
+  (also `APITimeoutError`) with reconciliation context. Omitted/false wait keeps
+  existing retry behavior.
+- Support explicit network reset via `egress.default_action="default"` in request
+  validation and response types. Empty policy bodies preserve the service's
+  400 `invalid_network_policy` error and do not reset the policy.
+- Document regional flavor selection, command byte offsets, asynchronous network
+  enforcement, fork recovery and explicit resource cleanup.
+
+### Removed — legacy Sandbox API (breaking change)
+
+Following the deprecation notice in 0.8.9, remove the legacy Sandbox
+`client.sandbox.create`, `client.sandbox.connect`, `client.sandbox.api`,
+`Sandbox`/`AsyncSandbox` handles, legacy file/command/port/proxy helpers, and
+`/omni/sandbox/v1` implementation. Remove `resources.sandbox`, `types.sandbox`,
+legacy top-level Sandbox response exports, `SandboxException`, and
+`SandboxTimeoutError`. Old imports and calls now fail; no silent routing or
+compatibility aliases are provided.
+
+The `/sandbox/v1` resources under `client.sandbox`, their raw/streaming wrappers,
+`types.sandbox_service`, and service operation/stream exceptions remain available.
+Use explicit operation polling and deletion; client context exit only closes HTTP
+connections. See [the migration guide](docs/sandbox-migration.md). Version 0.9.0 is prepared for review; no tag or package is published by this PR.
+
 ## 0.8.5 — unreleased
 
 ### Changed — the sandbox network-policy parameters are now refused

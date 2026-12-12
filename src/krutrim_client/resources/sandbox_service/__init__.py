@@ -3,5 +3,6 @@ from ._streaming import SandboxExecStream as SandboxExecStream, AsyncSandboxExec
 from ._exceptions import (
     SandboxStreamError as SandboxStreamError,
     SandboxOperationError as SandboxOperationError,
+    SandboxForkTimeoutError as SandboxForkTimeoutError,
     SandboxOperationTimeoutError as SandboxOperationTimeoutError,
 )

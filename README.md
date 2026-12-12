@@ -102,35 +102,23 @@ Functionality between the synchronous and asynchronous clients is otherwise iden
 
 ## Sandbox
 
-The SDK includes an E2B-style, client-owned sandbox API with automatic readiness polling and context-manager cleanup:
+Use `client.sandbox.sandboxes`, `templates`, `flavors`, `operations`, `commands`,
+`files`, `network`, `ports`, and `terminal` for the `/sandbox/v1` service APIs.
+The same resources are available on `KrutrimClient` and `AsyncKrutrimClient`,
+including resource/client raw and streaming HTTP response wrappers. Import types
+from `krutrim_client.types.sandbox_service`.
 
-```python
-from krutrim_client import KrutrimClient
+The legacy `client.sandbox.create`, `connect`, `.api`, and bound Sandbox
+handles are removed in the next release under development, following the notice
+in 0.8.9. This breaking change is not yet published to PyPI. See the
+[migration guide](docs/sandbox-migration.md) before upgrading and the
+[service guide](docs/sandbox-service.md) for supported methods and examples.
 
-with KrutrimClient() as client:
-    with client.sandbox.create(
-        flavor_name="sandbox-nano",
-        region="In-Bangalore-1",
-        timeout=900,
-    ) as sandbox:
-        sandbox.files.make_dir("/app/work")
-        sandbox.files.write("/app/work/hello.py", 'print("hello")')
-        result = sandbox.run_command("python3 hello.py", cwd="/app/work")
-        print(result.stdout)
-```
-
-See the [Sandbox guide](https://github.com/ola-krutrim/Krutrim-client-python/blob/main/docs/sandbox.md) for sync/async examples, timeout semantics, low-level API access, filesystem, port, proxy, retry, and cleanup behavior, and the [Sandbox SDK reference](https://github.com/ola-krutrim/Krutrim-client-python/blob/main/docs/sandbox-sdk-reference.md) for a description of all user-facing sandbox functions.
-
-### Custom Sandbox Runtime Images
-
-Build a runtime image with your own dependencies and the sandbox agent. See the [Custom Image Cookbook](examples/sandbox/cookbook/custom_image/README.md) for an end-to-end walkthrough including:
-
-- Building a `linux/amd64` image with the Go agent (`sandbox-agent`) and custom Python dependencies
-- Testing command execution and file operations locally
-- Publishing to a public registry and verifying anonymous pull access
-- Using `image_uri` with `client.sandbox.create()` in sync and async workflows
-
-The image must include the agent's health, command, and file endpoints; an arbitrary application image is not sufficient. Managed creation waits for readiness, and context-manager exit requests sandbox deletion.
+Readiness polling and sandbox deletion are explicit: wait for returned operation
+IDs and delete resources when finished. Closing a client does not delete a sandbox.
+Legacy BYOC agent images, filesystem helpers, and port-proxy helpers are not
+silently translated to the service contract. Choose a flavor from the actual
+region's catalog, and use only templates/images supported by the service.
 
 ## Using types
 

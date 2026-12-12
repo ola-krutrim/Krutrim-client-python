@@ -60,6 +60,7 @@ from .params import (
     ExecParams as ExecParams,
     EgressParams as EgressParams,
     PortExposeParams as PortExposeParams,
+    SandboxForkParams as SandboxForkParams,
     CommandCreateParams as CommandCreateParams,
     NetworkPolicyParams as NetworkPolicyParams,
     SandboxCreateParams as SandboxCreateParams,

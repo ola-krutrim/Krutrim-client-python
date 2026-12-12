@@ -12,13 +12,28 @@ import httpx
 
 from ..._types import Body, Omit, Query, Headers, NotGiven, RequestOptions
 from ..._utils import is_list
+from ..._constants import DEFAULT_TIMEOUT
 from ..._base_client import make_request_options
 
 if TYPE_CHECKING:
     from ..._client import KrutrimClient, AsyncKrutrimClient
 
 PREFIX = "/sandbox/v1"
-STATUSES = {"PROVISIONING", "ACTIVE", "STOPPING", "DOWN", "STARTING", "RESIZING", "DELETING", "FAILED", "LOST"}
+STATUSES = {
+    "PROVISIONING",
+    "ACTIVE",
+    "PAUSING",
+    "PAUSED",
+    "RESUMING",
+    "STOPPING",
+    "DOWN",
+    "STARTING",
+    "RESIZING",
+    "DELETING",
+    "FAILED",
+    "LOST",
+    "FORKING",
+}
 
 
 def identifier(value: object, name: str) -> str:
@@ -63,8 +78,8 @@ def _network(value: object) -> None:
     if not isinstance(egress, Mapping):
         raise ValueError("network.egress must be an object")
     egress = cast(Mapping[str, object], egress)
-    if egress.get("default_action") not in ("allow", "deny"):
-        raise ValueError("network.egress.default_action must be allow or deny")
+    if egress.get("default_action") not in ("allow", "deny", "default"):
+        raise ValueError("network.egress.default_action must be allow, deny, or default")
     for field in ("allow", "deny"):
         rules = egress.get(field, [])
         if not is_list(rules) or len(rules) > 64:
@@ -107,6 +122,20 @@ def _validate(action: str, body: Dict[str, object], query: Dict[str, object]) ->
     for key in ("flavor", "image", "cmd"):
         if key in body:
             _text(body[key], key)
+    if action == "sandboxes.fork":
+        if "mode" in body and body["mode"] not in ("memory", "disk"):
+            raise ValueError("mode must be memory or disk")
+        if "wait" in query and type(query["wait"]) is not bool:
+            raise ValueError("wait must be a boolean")
+        if "name" in body:
+            name = body["name"]
+            # Empty names use the server's generated child name. The server trims whitespace.
+            if not isinstance(name, str) or (
+                name.strip() and not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?", name.strip())
+            ):
+                raise ValueError(
+                    "name must be empty or 1..64 letters, digits, '.', '_' or '-', starting and ending with a letter or digit"
+                )
     if action == "sandboxes.create":
         if not isinstance(body.get("name"), str) or not re.fullmatch(
             r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?", str(body["name"])
@@ -125,7 +154,9 @@ def _validate(action: str, body: Dict[str, object], query: Dict[str, object]) ->
                 "template name must be 2..40 lowercase letters, digits or '-', start with a letter, and not start with img-"
             )
     if "ttl_seconds" in body:
-        _integer(body["ttl_seconds"], "ttl_seconds", 60, 604800)
+        # Fork's maximum is deployment-configurable; retain existing create/extend bounds.
+        maximum_ttl = 2**63 - 1 if action == "sandboxes.fork" else 604800
+        _integer(body["ttl_seconds"], "ttl_seconds", 60, maximum_ttl)
     if "timeout_seconds" in body:
         maximum = 604800 if action == "commands.create" else 3600 if action == "sandboxes.exec_stream" else 120
         _integer(body["timeout_seconds"], "timeout_seconds", 1, maximum)
@@ -234,4 +265,15 @@ def prepare(
     options = make_request_options(extra_headers=resolved, query=query, timeout=timeout)
     if unsafe:
         options["max_retries"] = 0
+    if action == "sandboxes.fork" and query.get("wait") is True:
+        # A timed-out server wait may already have created a child. Do not turn
+        # that ambiguous result into idempotency_in_progress by replaying it.
+        options["max_retries"] = 0
+        configured = httpx.Timeout(client.timeout)
+        if isinstance(timeout, NotGiven) and configured == DEFAULT_TIMEOUT:
+            # The service's default inline wait is nine minutes; allow margin
+            # inside its 660-second gateway timeout. Preserve other I/O phases.
+            options["timeout"] = httpx.Timeout(
+                600.0, connect=configured.connect, write=configured.write, pool=configured.pool
+            )
     return body, options

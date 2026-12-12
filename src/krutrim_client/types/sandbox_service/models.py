@@ -10,12 +10,24 @@ from pydantic import Field
 from ..._models import BaseModel
 
 SandboxStatus: TypeAlias = Literal[
-    "PROVISIONING", "ACTIVE", "STOPPING", "DOWN", "STARTING", "RESIZING", "DELETING", "FAILED", "LOST"
+    "PROVISIONING",
+    "ACTIVE",
+    "PAUSING",
+    "PAUSED",
+    "RESUMING",
+    "STOPPING",
+    "DOWN",
+    "STARTING",
+    "RESIZING",
+    "DELETING",
+    "FAILED",
+    "LOST",
+    "FORKING",
 ]
 
 
 class Egress(BaseModel):
-    default_action: Literal["allow", "deny"]
+    default_action: Literal["allow", "deny", "default"]
     allow: Optional[List[str]] = None
     deny: Optional[List[str]] = None
 
@@ -61,6 +73,14 @@ class Sandbox(BaseModel):
     last_operation: Optional[str] = None
     operation_id: Optional[str] = None
     last_error: Optional[str] = None
+    forked_from: Optional[str] = None
+    """Source sandbox KRN for a forked child; absent on non-forked sandboxes."""
+    paused_at: Optional[float] = None
+    """When the sandbox was paused, in Unix seconds; absent after resume or start."""
+    paused_by: Optional[Literal["pause", "stop"]] = None
+    """Which action paused the sandbox. Stop can pause it depending on server configuration."""
+    allowed_actions: Optional[List[str]] = None
+    """Actions currently allowed by the server. Missing is distinct from an empty list."""
     network: Optional[NetworkPolicy] = None
     ports: Optional[List[Port]] = None
     timing_ms: Optional[Dict[str, float]] = None
