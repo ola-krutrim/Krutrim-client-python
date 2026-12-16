@@ -1,8 +1,7 @@
 [project]
 name = "krutrim_client"
-version = "0.9.0"
 description = "Official Krutrim Cloud Core Infrastructure & Sandbox SDK (VPC, VMs, storage, AI Pods, Sandbox). For AI Studio model APIs use krutrim-cloud."
-dynamic = ["readme"]
+dynamic = ["readme", "version"]
 license = {"file" = "LICENSE"}
 authors = [
 { name = "Krutrim Client", email = "cloudsupport@olakrutrim.com" },
@@ -88,6 +87,9 @@ typecheck = { chain = [
 requires = ["hatchling==1.26.3", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "src/krutrim_client/_version.py"
+
 [tool.hatch.build]
 include = [
   "src/*"
@@ -120,8 +122,8 @@ path = "README.md"
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 # replace relative links with absolute links
-pattern = '\[(.+?)\]\(((?!https?://)\S+?)\)'
-replacement = '[\1](https://github.com/ola-krutrim/Krutrim-Client-python\g<2>)'
+pattern = '\[(.+?)\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#)(?:\./)?(\S+?)\)'
+replacement = '[\1](https://github.com/ola-krutrim/Krutrim-client-python/blob/main/\g<2>)'
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

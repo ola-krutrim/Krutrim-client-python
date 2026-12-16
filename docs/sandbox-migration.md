@@ -1,9 +1,7 @@
 # Migrate from the legacy Sandbox SDK
 
-The last public release, `krutrim-client==0.8.9`, retained the legacy Sandbox API and
-announced its planned deprecation in the service guide. Version 0.9.0 removes
-that implementation. This is a breaking change; existing 0.8.9 installations
-retain their original behavior.
+Version 0.8.9 deprecated the legacy Sandbox API, and 0.9.0 removed it.
+Existing 0.8.9 installations retain their original SDK interface.
 
 Use the service resources already introduced in 0.8.9 under `client.sandbox`.
 The SDK no longer sends requests to `/omni/sandbox/v1`. There is no compatibility
@@ -31,7 +29,7 @@ removed attributes raise `AttributeError`.
 
 Both clients and resource/client raw/streaming HTTP response wrappers use only
 the retained service implementation. Authentication, base URL selection, retry
-behavior, other services, dependencies, and package version are unchanged.
+behavior, other services, and dependencies were unaffected by the removal.
 
 ## Explicit lifetime and cleanup
 

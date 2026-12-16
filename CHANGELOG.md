@@ -2,13 +2,19 @@
 
 All notable changes to `krutrim_client` are recorded here.
 
-This file starts at 0.8.5. Releases 0.6.2 through 0.8.4 were published to PyPI
-without git tags, GitHub releases, or changelog entries, so what shipped in each
-of them cannot be reconstructed from this repository. The tags are being added
-retroactively from the `releaseversion` commits; until that is done, treat PyPI
-as the record of what exists and this file as the record of what changed.
+Changelog entries start at 0.8.5. See the
+[PyPI release history](https://pypi.org/project/krutrim-client/#history) for
+publication dates and distributions, including earlier versions.
 
-## 0.9.0 — Unreleased
+## 0.9.1
+
+### Fixed
+
+- Correct publication wording and generated PyPI guide links.
+- Use one version declaration for package metadata and the Python runtime.
+- Expose the service-supported sandbox name search filter on sync/async lists.
+
+## 0.9.0 — 2026-12-12
 
 ### Added and fixed — Sandbox service APIs
 
@@ -40,9 +46,9 @@ compatibility aliases are provided.
 The `/sandbox/v1` resources under `client.sandbox`, their raw/streaming wrappers,
 `types.sandbox_service`, and service operation/stream exceptions remain available.
 Use explicit operation polling and deletion; client context exit only closes HTTP
-connections. See [the migration guide](docs/sandbox-migration.md). Version 0.9.0 is prepared for review; no tag or package is published by this PR.
+connections. See [the migration guide](docs/sandbox-migration.md).
 
-## 0.8.5 — unreleased
+## 0.8.5 — 2026-10-21
 
 ### Changed — the sandbox network-policy parameters are now refused
 
