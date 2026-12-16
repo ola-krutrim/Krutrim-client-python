@@ -59,21 +59,17 @@ jobs:
             --ignore=tests/live \
             --deselect "tests/test_client.py::TestKrutrimClient::test_copy_build_request"
 
-  version-consistency:
-    name: version is identical in both files
+  package-metadata:
+    name: built package README
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: pyproject.toml and _version.py must agree
-        # The version is declared twice. They have drifted before; this is the
-        # cheapest possible guard against publishing a wheel whose metadata and
-        # __version__ disagree.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and validate distribution metadata
         run: |
-          pyproject="$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)"
-          dunder="$(grep -m1 '^__version__ = ' src/krutrim_client/_version.py | cut -d'"' -f2)"
-          echo "pyproject.toml : $pyproject"
-          echo "_version.py    : $dunder"
-          if [ "$pyproject" != "$dunder" ]; then
-            echo "::error::version mismatch: pyproject.toml=$pyproject _version.py=$dunder"
-            exit 1
-          fi
+          python -m pip install build twine
+          python -m build --outdir dist
+          python scripts/check-release-metadata.py dist/*.whl
+          python -m twine check dist/*

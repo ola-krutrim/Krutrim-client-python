@@ -109,8 +109,7 @@ including resource/client raw and streaming HTTP response wrappers. Import types
 from `krutrim_client.types.sandbox_service`.
 
 The legacy `client.sandbox.create`, `connect`, `.api`, and bound Sandbox
-handles are removed in the next release under development, following the notice
-in 0.8.9. This breaking change is not yet published to PyPI. See the
+handles were removed in 0.9.0. See the
 [migration guide](docs/sandbox-migration.md) before upgrading and the
 [service guide](docs/sandbox-service.md) for supported methods and examples.
 

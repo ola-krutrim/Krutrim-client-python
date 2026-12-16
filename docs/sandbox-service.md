@@ -28,7 +28,7 @@ JSON mutation methods accept `extra_body`. Extra values override method values.
 
 | Resource under `client.sandbox` | Methods and main arguments |
 |---|---|
-| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
+| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, search, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
 | `templates` | `create(name, image, description)`, `list(limit, offset)`, `retrieve(template_id)`, `delete(template_id)` |
 | `flavors` | `list(limit, offset)` |
 | `operations` | `retrieve(operation_id)`, `wait(operation_id, timeout_seconds=600, poll_interval_seconds=2)` |
@@ -39,7 +39,10 @@ JSON mutation methods accept `extra_body`. Extra values override method values.
 | `terminal` | `create_ticket(krn_id)` |
 
 Except where required by the method signature, omitted parameters use server
-defaults. Lists return one page in `response.details`, including `total`, `limit`,
+defaults. Sandbox lists support exact `name` matching and case-insensitive name
+substring matching with `search`, for example
+`client.sandbox.sandboxes.list(x_region=region, search="worker", limit=20, offset=0)`.
+Lists return one page in `response.details`, including `total`, `limit`,
 and `offset`. The default page size is 50; the maximum explicit size is 200.
 `limit=0` asks for all matching items from the offset. No automatic pagination
 occurs. Template lists also retain `details.default`.
