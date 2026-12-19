@@ -29,6 +29,7 @@ JSON mutation methods accept `extra_body`. Extra values override method values.
 | Resource under `client.sandbox` | Methods and main arguments |
 |---|---|
 | `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, search, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
+| [`snapshots`](#user-snapshots-and-rollback) | `create(krn_id, label)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, snapshot_id)`, `rollback(krn_id, snapshot_id, snapshot_name, auto_restart)` |
 | `templates` | `create(name, image, description)`, `list(limit, offset)`, `retrieve(template_id)`, `delete(template_id)` |
 | `flavors` | `list(limit, offset)` |
 | `operations` | `retrieve(operation_id)`, `wait(operation_id, timeout_seconds=600, poll_interval_seconds=2)` |
@@ -388,6 +389,73 @@ All HTTP methods offer both `resource.with_raw_response.method(...)` and
 `client.with_raw_response.sandbox...method(...)`, exposing response headers and
 `.parse()`. The matching `with_streaming_response` forms are context managers.
 These wrappers do not apply to `operations.wait`.
+
+## User snapshots and rollback
+
+Use `client.sandbox.snapshots` on a Sandbox deployment that supports user
+snapshots. You can checkpoint an `ACTIVE` sandbox and later restore the same
+sandbox to that point. **Rollback replaces the sandbox's current filesystem
+state and removes newer snapshots.** The sandbox keeps its KRN and TTL. Use
+fork when you need a separate sandbox.
+
+Create and rollback return HTTP 202 with a sandbox in `CHECKPOINTING` or
+`ROLLING_BACK` and an operation ID in `details.operation_id`. Wait for the
+operation to succeed, then refresh the sandbox and snapshot list. A polling
+timeout leaves the server operation running. The async client exposes the same
+methods and arguments through `await`.
+
+```python
+accepted = client.sandbox.snapshots.create(
+    krn_id=krn,
+    x_region=region,
+    label="before-upgrade",
+)
+operation_id = accepted.details.operation_id
+if operation_id is None:
+    raise RuntimeError("Snapshot creation did not return an operation ID")
+client.sandbox.operations.wait(operation_id, x_region=region)
+
+page = client.sandbox.snapshots.list(krn_id=krn, x_region=region, limit=50, offset=0)
+for snapshot in page.details.snapshots:
+    print(snapshot.id, snapshot.label, snapshot.state)
+```
+
+After selecting and confirming a **ready** snapshot, retrieve its metadata and
+queue a rollback by ID.
+
+```python
+snapshot = client.sandbox.snapshots.retrieve(
+    krn_id=krn, x_region=region, snapshot_id=selected_snapshot_id,
+)
+accepted = client.sandbox.snapshots.rollback(
+    krn_id=krn, x_region=region, snapshot_id=snapshot.details.id, auto_restart=False,
+)
+operation_id = accepted.details.operation_id
+if operation_id is None:
+    raise RuntimeError("Rollback did not return an operation ID")
+client.sandbox.operations.wait(operation_id, x_region=region)
+```
+
+Omit `auto_restart` to use the service default (`True`, final state `ACTIVE`).
+When the sandbox's current flavor matches the snapshot's flavor, rollback
+restores the snapshot's VM memory and running processes, preserving their
+PIDs and the VM boot ID. If a resize changed the flavor after the snapshot
+was taken, rollback restores the disk and cold-boots at the resized flavor.
+That boot resets RAM and `/dev/shm` and does not resume the snapshot's running
+processes. Pass `auto_restart=False` to leave the sandbox `DOWN`.
+
+You may also target a snapshot by `snapshot_name`. If you pass both ID and
+name, the service checks that they refer to the same snapshot. Snapshot
+timestamps are Unix seconds.
+
+The optional label is trimmed and accepts up to 128 characters without control
+characters. The service enforces the snapshot cap (five per sandbox by default,
+excluding failed snapshots) and reports `snapshot_limit_reached` on HTTP 409.
+Snapshots belong to the sandbox and do not survive sandbox deletion or host
+reboots. The API exposes neither deletion of individual snapshots nor periodic
+snapshot configuration. Create and rollback generate an idempotency key
+automatically. To retry the same action from a new SDK call, supply and reuse
+your own `idempotency_key`.
 
 ## Background commands
 
