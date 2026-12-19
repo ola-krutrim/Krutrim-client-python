@@ -19,6 +19,7 @@ from krutrim_client.types.sandbox_service import (
     NetworkResponse,
     SandboxResponse,
     PortListResponse,
+    SnapshotResponse,
     TemplateResponse,
     OperationResponse,
     PortCloseResponse,
@@ -26,6 +27,7 @@ from krutrim_client.types.sandbox_service import (
     FlavorListResponse,
     CommandListResponse,
     SandboxListResponse,
+    SnapshotListResponse,
     TemplateListResponse,
     CommandOutputResponse,
     TemplateDeleteResponse,
@@ -92,12 +94,72 @@ USAGE = dict(
     closed=False,
     updated_at=2.5,
 )
+SNAPSHOT = dict(
+    id="snapshot-1",
+    snapshot_type="Full",
+    state="ready",
+    size_bytes=1234,
+    created_at=1.75,
+    snapshot_name="checkpoint-1",
+    origin="manual",
+    label="Before α upgrade",
+)
+SNAPSHOT_ACTION = {k: v for k, v in SBOX.items() if k not in {"account_id", "customer_id"}}
 PAGE = dict(total=1, limit=5, offset=0)
 BINARY = b"\x00\xff{}"
 SSE = b'event: stdout\ndata: {"data":"hi"}\n\nevent: exit\ndata: {"exit_code":0,"duration_ms":1.25}\n\n'
 
 # resource, method, HTTP verb, route, arguments, expected body, expected query, response model, details
 CASES: list[tuple[Any, ...]] = [
+    (
+        "snapshots",
+        "create",
+        "POST",
+        f"/sandboxes/{KRN}/snapshots",
+        {"krn_id": KRN, "label": "  Before α upgrade  "},
+        {"label": SNAPSHOT["label"]},
+        {},
+        SandboxResponse,
+        {**SNAPSHOT_ACTION, "status": "CHECKPOINTING", "operation_id": "op-1"},
+    ),
+    (
+        "snapshots",
+        "list",
+        "GET",
+        f"/sandboxes/{KRN}/snapshots",
+        {"krn_id": KRN, "limit": 5, "offset": 0},
+        None,
+        {"limit": "5", "offset": "0"},
+        SnapshotListResponse,
+        {**PAGE, "snapshots": [SNAPSHOT]},
+    ),
+    (
+        "snapshots",
+        "retrieve",
+        "GET",
+        f"/sandboxes/{KRN}/snapshots/{SNAPSHOT['id']}",
+        {"krn_id": KRN, "snapshot_id": SNAPSHOT["id"]},
+        None,
+        {},
+        SnapshotResponse,
+        SNAPSHOT,
+    ),
+    (
+        "snapshots",
+        "rollback",
+        "POST",
+        f"/sandboxes/{KRN}/rollback",
+        {
+            "krn_id": KRN,
+            "snapshot_id": SNAPSHOT["id"],
+            "snapshot_name": SNAPSHOT["snapshot_name"],
+            "auto_restart": False,
+        },
+        {"snapshot_id": SNAPSHOT["id"], "snapshot_name": SNAPSHOT["snapshot_name"], "auto_restart": False},
+        {},
+        SandboxResponse,
+        {**SNAPSHOT_ACTION, "status": "ROLLING_BACK", "operation_id": "op-1"},
+    ),
     (
         "sandboxes",
         "create",
@@ -608,6 +670,17 @@ def check_model(result: Any, case: Any) -> None:
     if case[7] is SandboxResponse:
         assert details.env == ["GREETING"]
         assert details.created_at == 1.25
+    if case[0] == "snapshots":
+        if case[1] in ("create", "rollback"):
+            assert details.krn_id == KRN
+            assert details.status == case[8]["status"]
+            assert details.operation_id == "op-1"
+        elif case[1] in ("list", "retrieve"):
+            snapshot = details.snapshots[0] if case[1] == "list" else details
+            assert snapshot.id == SNAPSHOT["id"]
+            assert snapshot.created_at == SNAPSHOT["created_at"]
+            assert snapshot.label == SNAPSHOT["label"]
+            assert snapshot.failure_reason is None
     if case[0] == "sandboxes" and case[1] in ("pause", "resume"):
         assert details.status == case[8]["status"]
         assert details.operation_id == "op-1"

@@ -33,6 +33,8 @@ STATUSES = {
     "FAILED",
     "LOST",
     "FORKING",
+    "CHECKPOINTING",
+    "ROLLING_BACK",
 }
 
 

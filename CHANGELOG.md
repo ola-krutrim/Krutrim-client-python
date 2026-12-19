@@ -6,6 +6,15 @@ Changelog entries start at 0.8.5. See the
 [PyPI release history](https://pypi.org/project/krutrim-client/#history) for
 publication dates and distributions, including earlier versions.
 
+## 0.9.2
+
+### Added
+
+- Add user snapshot create, list, retrieve, and rollback to the sync and async
+  Sandbox SDK clients.
+- Document in-place rollback, flavor-dependent VM state restoration, and snapshot
+  retention. See the [snapshot guide](docs/sandbox-service.md#user-snapshots-and-rollback).
+
 ## 0.9.1
 
 ### Fixed

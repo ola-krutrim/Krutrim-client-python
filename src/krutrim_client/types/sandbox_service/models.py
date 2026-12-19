@@ -23,6 +23,8 @@ SandboxStatus: TypeAlias = Literal[
     "FAILED",
     "LOST",
     "FORKING",
+    "CHECKPOINTING",
+    "ROLLING_BACK",
 ]
 
 
@@ -65,8 +67,8 @@ class Sandbox(BaseModel):
     updated_at: float
     env: List[str]
     """Environment variable names only; values are never returned."""
-    account_id: str
-    customer_id: str
+    account_id: Optional[str] = None
+    customer_id: Optional[str] = None
     region: str
     tenant: Optional[str] = None
     billing_id: Optional[str] = None
@@ -84,6 +86,19 @@ class Sandbox(BaseModel):
     network: Optional[NetworkPolicy] = None
     ports: Optional[List[Port]] = None
     timing_ms: Optional[Dict[str, float]] = None
+
+
+class Snapshot(BaseModel):
+    id: str
+    snapshot_type: str
+    state: str
+    size_bytes: int
+    created_at: float
+    snapshot_name: Optional[str] = None
+    origin: Optional[str] = None
+    label: Optional[str] = None
+    retention_tier: Optional[str] = None
+    failure_reason: Optional[str] = None
 
 
 class FlavorSize(BaseModel):
@@ -109,8 +124,8 @@ class Operation(BaseModel):
     krn_id: Optional[str] = None
     template: Optional[str] = None
     error: Optional[str] = None
-    account_id: str
-    customer_id: str
+    account_id: Optional[str] = None
+    customer_id: Optional[str] = None
     region: str
     created_at: float
     updated_at: float
@@ -256,6 +271,10 @@ class SandboxPage(Page):
     sandboxes: List[Sandbox]
 
 
+class SnapshotPage(Page):
+    snapshots: List[Snapshot]
+
+
 class TemplatePage(Page):
     default: str
     templates: List[Template]
@@ -293,6 +312,14 @@ class Envelope(BaseModel):
 
 class SandboxResponse(Envelope):
     details: Sandbox
+
+
+class SnapshotResponse(Envelope):
+    details: Snapshot
+
+
+class SnapshotListResponse(Envelope):
+    details: SnapshotPage
 
 
 class SandboxListResponse(Envelope):

@@ -57,6 +57,14 @@ from .sandboxes import (
     SandboxesResourceWithStreamingResponse,
     AsyncSandboxesResourceWithStreamingResponse,
 )
+from .snapshots import (
+    SnapshotsResource,
+    AsyncSnapshotsResource,
+    SnapshotsResourceWithRawResponse,
+    AsyncSnapshotsResourceWithRawResponse,
+    SnapshotsResourceWithStreamingResponse,
+    AsyncSnapshotsResourceWithStreamingResponse,
+)
 from .templates import (
     TemplatesResource,
     AsyncTemplatesResource,
@@ -80,6 +88,10 @@ class SandboxResource(SyncAPIResource):
     @cached_property
     def sandboxes(self) -> SandboxesResource:
         return SandboxesResource(self._client)
+
+    @cached_property
+    def snapshots(self) -> SnapshotsResource:
+        return SnapshotsResource(self._client)
 
     @cached_property
     def templates(self) -> TemplatesResource:
@@ -125,6 +137,7 @@ class SandboxResource(SyncAPIResource):
 class SandboxResourceWithRawResponse:
     def __init__(self, resource: SandboxResource) -> None:
         self.sandboxes = SandboxesResourceWithRawResponse(resource.sandboxes)
+        self.snapshots = SnapshotsResourceWithRawResponse(resource.snapshots)
         self.templates = TemplatesResourceWithRawResponse(resource.templates)
         self.flavors = FlavorsResourceWithRawResponse(resource.flavors)
         self.operations = OperationsResourceWithRawResponse(resource.operations)
@@ -138,6 +151,7 @@ class SandboxResourceWithRawResponse:
 class SandboxResourceWithStreamingResponse:
     def __init__(self, resource: SandboxResource) -> None:
         self.sandboxes = SandboxesResourceWithStreamingResponse(resource.sandboxes)
+        self.snapshots = SnapshotsResourceWithStreamingResponse(resource.snapshots)
         self.templates = TemplatesResourceWithStreamingResponse(resource.templates)
         self.flavors = FlavorsResourceWithStreamingResponse(resource.flavors)
         self.operations = OperationsResourceWithStreamingResponse(resource.operations)
@@ -152,6 +166,10 @@ class AsyncSandboxResource(AsyncAPIResource):
     @cached_property
     def sandboxes(self) -> AsyncSandboxesResource:
         return AsyncSandboxesResource(self._client)
+
+    @cached_property
+    def snapshots(self) -> AsyncSnapshotsResource:
+        return AsyncSnapshotsResource(self._client)
 
     @cached_property
     def templates(self) -> AsyncTemplatesResource:
@@ -197,6 +215,7 @@ class AsyncSandboxResource(AsyncAPIResource):
 class AsyncSandboxResourceWithRawResponse:
     def __init__(self, resource: AsyncSandboxResource) -> None:
         self.sandboxes = AsyncSandboxesResourceWithRawResponse(resource.sandboxes)
+        self.snapshots = AsyncSnapshotsResourceWithRawResponse(resource.snapshots)
         self.templates = AsyncTemplatesResourceWithRawResponse(resource.templates)
         self.flavors = AsyncFlavorsResourceWithRawResponse(resource.flavors)
         self.operations = AsyncOperationsResourceWithRawResponse(resource.operations)
@@ -210,6 +229,7 @@ class AsyncSandboxResourceWithRawResponse:
 class AsyncSandboxResourceWithStreamingResponse:
     def __init__(self, resource: AsyncSandboxResource) -> None:
         self.sandboxes = AsyncSandboxesResourceWithStreamingResponse(resource.sandboxes)
+        self.snapshots = AsyncSnapshotsResourceWithStreamingResponse(resource.snapshots)
         self.templates = AsyncTemplatesResourceWithStreamingResponse(resource.templates)
         self.flavors = AsyncFlavorsResourceWithStreamingResponse(resource.flavors)
         self.operations = AsyncOperationsResourceWithStreamingResponse(resource.operations)

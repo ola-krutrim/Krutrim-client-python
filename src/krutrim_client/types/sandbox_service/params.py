@@ -32,6 +32,16 @@ class SandboxForkParams(TypedDict, total=False):
     ttl_seconds: int
 
 
+class SnapshotCreateParams(TypedDict, total=False):
+    label: str
+
+
+class SnapshotRollbackParams(TypedDict, total=False):
+    snapshot_id: str
+    snapshot_name: str
+    auto_restart: bool
+
+
 class TemplateCreateParams(TypedDict, total=False):
     name: Required[str]
     image: Required[str]

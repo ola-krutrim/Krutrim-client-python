@@ -13,6 +13,7 @@ from .models import (
     Sandbox as Sandbox,
     Envelope as Envelope,
     PortPage as PortPage,
+    Snapshot as Snapshot,
     Template as Template,
     Operation as Operation,
     ExecResult as ExecResult,
@@ -27,6 +28,7 @@ from .models import (
     SandboxPage as SandboxPage,
     ExecResponse as ExecResponse,
     PortResponse as PortResponse,
+    SnapshotPage as SnapshotPage,
     TemplatePage as TemplatePage,
     CommandOutput as CommandOutput,
     ExecExitEvent as ExecExitEvent,
@@ -43,6 +45,7 @@ from .models import (
     SandboxResponse as SandboxResponse,
     TemplateDeleted as TemplateDeleted,
     PortListResponse as PortListResponse,
+    SnapshotResponse as SnapshotResponse,
     TemplateResponse as TemplateResponse,
     OperationResponse as OperationResponse,
     PortCloseResponse as PortCloseResponse,
@@ -51,6 +54,7 @@ from .models import (
     NetworkEnforcement as NetworkEnforcement,
     CommandListResponse as CommandListResponse,
     SandboxListResponse as SandboxListResponse,
+    SnapshotListResponse as SnapshotListResponse,
     TemplateListResponse as TemplateListResponse,
     CommandOutputResponse as CommandOutputResponse,
     TemplateDeleteResponse as TemplateDeleteResponse,
@@ -66,7 +70,9 @@ from .params import (
     SandboxCreateParams as SandboxCreateParams,
     SandboxExtendParams as SandboxExtendParams,
     SandboxResizeParams as SandboxResizeParams,
+    SnapshotCreateParams as SnapshotCreateParams,
     TemplateCreateParams as TemplateCreateParams,
+    SnapshotRollbackParams as SnapshotRollbackParams,
 )
 
 ExecEvent: TypeAlias = Union[ExecOutputEvent, ExecExitEvent, ExecErrorEvent]
