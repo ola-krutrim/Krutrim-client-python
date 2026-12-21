@@ -3,12 +3,11 @@
 # Every template builds FROM this. It carries the BYOC contract — the agent,
 # port 8871, /app owned by UID 1000 — so a template only adds its own tools.
 #
-# Build context is the repository root, so the agent comes from the cookbook
-# rather than a copy that would drift.
+# Build context is the repository root. The agent lives alongside this Dockerfile.
 
 FROM golang:1.24 AS agent-build
 WORKDIR /src
-COPY examples/sandbox/cookbook/custom_image/agent/ .
+COPY templates/_base/agent/ .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/sandbox-agent .
 
 FROM ubuntu:24.04

@@ -13,7 +13,7 @@ RUN apt-get update \
        libgomp1 libopenblas-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir numpy pandas scipy scikit-learn polars duckdb pyarrow \
-        matplotlib seaborn statsmodels
+        matplotlib seaborn statsmodels jupyter==1.1.1
 
 RUN chown -R 1000:1000 /app
 USER 1000
