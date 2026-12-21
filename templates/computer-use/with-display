@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -eq 0 ]; then
+    echo 'Usage: with-display COMMAND [ARG ...]' >&2
+    exit 2
+fi
+
+display_dir="$HOME/.sandbox-display"
+export DISPLAY=:99
+export XAUTHORITY="$display_dir/Xauthority"
+
+# Serialize display startup so concurrent commands use the same X11 cookie.
+(
+    umask 077
+    mkdir -p "$display_dir"
+    exec 9>"$display_dir/lock"
+    flock -x 9
+
+    if xdpyinfo >/dev/null 2>&1; then
+        exit 0
+    fi
+
+    touch "$XAUTHORITY"
+    xauth add "$DISPLAY" . "$(mcookie)"
+    Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp -auth "$XAUTHORITY" \
+        >"$display_dir/xvfb.log" 2>&1 </dev/null 9>&- &
+    for attempt in $(seq 1 40); do
+        if xdpyinfo >/dev/null 2>&1; then
+            exit 0
+        fi
+        sleep 0.25
+    done
+    echo "Xvfb failed to start. See $display_dir/xvfb.log" >&2
+    exit 1
+)
+
+exec "$@"
