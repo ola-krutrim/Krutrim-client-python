@@ -7,6 +7,14 @@ See the
 [PyPI release history](https://pypi.org/project/krutrim-client/#history) for
 publication dates and distributions, including earlier versions.
 
+## Unreleased
+
+### Fixed
+
+- Fix sync and async Sandbox shell attach by requesting a fresh one-use ticket
+  and connecting to its WebSocket URL. Preserve scrollback cursors and keep API
+  authentication headers and cookies on the ticket request.
+
 ## 0.9.3 — 2026-12-28
 
 ### Added
