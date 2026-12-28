@@ -31,6 +31,9 @@ classifiers = [
   "License :: OSI Approved :: Apache Software License"
 ]
 
+[project.optional-dependencies]
+shell-sessions = ["httpx-ws>=0.7.2,<1"]
+
 [project.urls]
 Homepage = "https://github.com/ola-krutrim/Krutrim-client-python"
 Repository = "https://github.com/ola-krutrim/Krutrim-client-python"

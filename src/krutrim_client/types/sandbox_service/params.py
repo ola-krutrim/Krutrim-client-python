@@ -16,6 +16,19 @@ class NetworkPolicyParams(TypedDict, total=False):
     egress: EgressParams
 
 
+class CreateExecParams(TypedDict, total=False):
+    cmd: Required[str]
+    cwd: str
+    env: Dict[str, str]
+    stdin: str
+    user: str
+    timeout_seconds: int
+
+
+class ExecParams(CreateExecParams, total=False):
+    stream: bool
+
+
 class SandboxCreateParams(TypedDict, total=False):
     name: Required[str]
     flavor: Required[str]
@@ -24,6 +37,8 @@ class SandboxCreateParams(TypedDict, total=False):
     ttl_seconds: int
     env: Dict[str, str]
     network: NetworkPolicyParams
+    start_cmd: str
+    exec: CreateExecParams
 
 
 class SandboxForkParams(TypedDict, total=False):
@@ -48,16 +63,6 @@ class TemplateCreateParams(TypedDict, total=False):
     description: str
 
 
-class ExecParams(TypedDict, total=False):
-    cmd: Required[str]
-    cwd: str
-    env: Dict[str, str]
-    stdin: str
-    user: str
-    timeout_seconds: int
-    stream: bool
-
-
 class CommandCreateParams(TypedDict, total=False):
     cmd: Required[str]
     cwd: str
@@ -77,3 +82,74 @@ class SandboxResizeParams(TypedDict):
 class PortExposeParams(TypedDict, total=False):
     port: Required[int]
     access: Literal["token", "private"]
+
+
+class FileStatParams(TypedDict, total=False):
+    path: Required[str]
+    user: str
+
+
+class FileListParams(FileStatParams, total=False):
+    depth: int
+
+
+class FileMkdirParams(FileStatParams, total=False):
+    parents: bool
+
+
+class FileRemoveParams(FileStatParams, total=False):
+    recursive: bool
+
+
+class FileRenameParams(TypedDict, total=False):
+    old_path: Required[str]
+    new_path: Required[str]
+    user: str
+
+
+class FileChmodParams(FileStatParams, total=False):
+    mode: Required[int]
+
+
+class FileSearchParams(FileStatParams, total=False):
+    pattern: Required[str]
+    regex: bool
+    case_sensitive: bool
+    include: List[str]
+    max_results: int
+
+
+class FileReplaceParams(FileStatParams, total=False):
+    old_text: Required[str]
+    new_text: str
+    regex: bool
+    replace_all: bool
+
+
+class TerminalSizeParams(TypedDict):
+    cols: int
+    rows: int
+
+
+class ShellSessionCreateParams(TypedDict, total=False):
+    name: str
+    shell: List[str]
+    cwd: str
+    env: Dict[str, str]
+    size: TerminalSizeParams
+    user: str
+
+
+class ShellSessionAttachParams(TypedDict, total=False):
+    output_cursor: int
+
+
+class SandboxMetricsParams(TypedDict, total=False):
+    start_time: float
+    end_time: float
+
+
+class UploadCreateParams(TypedDict, total=False):
+    path: Required[str]
+    size_bytes: Required[int]
+    sha256: str

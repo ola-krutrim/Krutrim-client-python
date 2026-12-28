@@ -18,7 +18,7 @@ def wait_for(client: KrutrimClient, response: SandboxResponse, region: str) -> N
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True, help="Gateway origin, e.g. https://cloud.olakrutrim.com")
-    parser.add_argument("--region", default="In-Bangalore-1")
+    parser.add_argument("--region", default="In-Hyderabad-1")
     parser.add_argument("--flavor", required=True, help="Select from client.sandbox.flavors.list")
     parser.add_argument("--template", default="python")
     args = parser.parse_args()

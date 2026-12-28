@@ -6,6 +6,28 @@ Changelog entries start at 0.8.5. See the
 [PyPI release history](https://pypi.org/project/krutrim-client/#history) for
 publication dates and distributions, including earlier versions.
 
+## 0.9.3
+
+### Added
+
+- Add Sandbox file operations `stat`, `list`, `mkdir`, `remove`, `rename`,
+  `chmod`, `search`, and `replace`, plus resumable multipart uploads.
+- Run an optional initial command with `sandboxes.create(exec=...)`. Buffered
+  `sandboxes.exec` supports timeouts up to 600 seconds.
+- Manage stateful shell sessions and attach over WebSocket with the optional
+  `shell-sessions` extra.
+- Read account-level Sandbox metrics and live per-sandbox stats.
+- Delete snapshots with `snapshots.delete()`, which returns `None` on HTTP 204.
+
+### Fixed
+
+- Accept unknown snapshot sizes as `None` on list and retrieve, while preserving
+  a reported zero.
+- Document synchronous network policy updates, including applied enforcement
+  on HTTP 200 and HTTP 409 for superseded updates.
+- Document the exact Sandbox region value, `In-Hyderabad-1`, and use it in the
+  Sandbox examples. Correct the HTTPX timeout reference in the README.
+
 ## 0.9.2
 
 ### Added

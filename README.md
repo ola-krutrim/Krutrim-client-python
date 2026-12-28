@@ -29,7 +29,9 @@ Python >=3.9
 
 ## Supported regions
 
-All regional services support both `In-Bangalore-1` and `In-Hyderabad-1`.
+Core Infrastructure supports `In-Bangalore-1` and `In-Hyderabad-1`.
+For Sandbox customer APIs, pass the case-sensitive value `x_region="In-Hyderabad-1"`
+on every call. This is the only supported Sandbox region.
 
 ## Installation
 

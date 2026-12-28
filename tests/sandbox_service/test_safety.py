@@ -478,7 +478,7 @@ async def test_interrupted_download_propagates(async_mode: bool) -> None:
         ("sandboxes", "create", dict(name="ok", flavor="small", env={"SPACE_X": "secret"})),
         ("sandboxes", "extend", dict(krn_id=KRN, ttl_seconds=59)),
         ("sandboxes", "extend", dict(krn_id=KRN, ttl_seconds=True)),
-        ("sandboxes", "exec", dict(krn_id=KRN, cmd="x", timeout_seconds=121)),
+        ("sandboxes", "exec", dict(krn_id=KRN, cmd="x", timeout_seconds=601)),
         ("sandboxes", "exec", dict(krn_id=KRN, cmd="x", cwd="relative")),
         ("sandboxes", "exec", dict(krn_id=KRN, cmd="x", stdin="é" * 524289)),
         ("sandboxes", "exec", dict(krn_id=KRN, cmd="x", extra_body={"stream": True})),

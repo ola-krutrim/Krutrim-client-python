@@ -18,11 +18,11 @@ removed attributes raise `AttributeError`.
 | `client.sandbox.api.*` | Use `sandboxes`, `templates`, `flavors`, `operations`, `commands`, `files`, `network`, `ports`, or `terminal`; see the service guide for exact signatures. |
 | `sandbox.run_command(...)` | `client.sandbox.sandboxes.exec(krn_id=..., cmd=..., x_region=...)`; output is in `response.details`. For background work, use `commands.create` and poll the command ID. |
 | `sandbox.files.write/read` | `client.sandbox.files.upload(..., path=..., content=bytes)` / `download(...).read()`. Async downloads require awaiting both the call and `.read()`. Paths follow the service contract, not the legacy `/app` rooting rules. |
-| `sandbox.files.make_dir/list/stat/rename/remove` | No equivalent file-management SDK methods. Use an explicitly chosen guest command where appropriate, respecting guest permissions. |
+| `sandbox.files.make_dir/list/stat/rename/remove` | Use `client.sandbox.files.mkdir/list/stat/rename/remove`. These methods take `krn_id` and `x_region` on each call. |
 | `sandbox.kill()` or handle context-manager cleanup | `client.sandbox.sandboxes.delete(krn_id=..., x_region=...)`, then wait for its operation when returned. Deletion is asynchronous. |
 | `sandbox.set_timeout` / `set_ttl` | Do not translate mechanically: service `extend(ttl_seconds=...)` adds time to the existing expiry. Set the initial lifetime with create's `ttl_seconds`. |
-| Legacy network helpers / patch | `client.sandbox.network.update(..., network=...)` replaces policy with PUT. Wait for enforcement; it is not a patch. |
-| Legacy ports/proxy helpers | Use service `ports.expose/list/close` and returned URLs. There is no SDK WebSocket or port-proxy client. Old URLs/tokens and sandbox IDs are not converted. |
+| Legacy network helpers / patch | `client.sandbox.network.update(..., network=...)` replaces policy with PUT. HTTP 200 confirms the policy was applied. A concurrent update can return HTTP 409. |
+| Legacy ports/proxy helpers | Use service `ports.expose/list/close` and returned URLs. The SDK does not proxy exposed ports. Old URLs/tokens and sandbox IDs are not converted. |
 | `krutrim_client.resources.sandbox`, `Sandbox`, `AsyncSandbox` | Removed. Use the client resource tree or `krutrim_client.resources.sandbox_service`. |
 | `krutrim_client.types.sandbox` and its top-level response exports | Import explicit service request/response types from `krutrim_client.types.sandbox_service`. They use different fields and envelopes; old names are not aliases. |
 | `SandboxException`, `SandboxTimeoutError` | HTTP failures use `APIStatusError` subclasses. Service wait failures use `SandboxOperationError`/`SandboxOperationTimeoutError`, and exec streams use `SandboxStreamError`. These remain exported from `krutrim_client`. |
