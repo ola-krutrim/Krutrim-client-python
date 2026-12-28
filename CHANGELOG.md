@@ -7,7 +7,7 @@ See the
 [PyPI release history](https://pypi.org/project/krutrim-client/#history) for
 publication dates and distributions, including earlier versions.
 
-## Unreleased
+## 0.9.4 — 2026-12-28
 
 ### Fixed
 
