@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List
-from contextlib import AbstractContextManager, AbstractAsyncContextManager
+from typing import TYPE_CHECKING, Any, List, Mapping, Iterator, AsyncIterator, cast
+from contextlib import AbstractContextManager, AbstractAsyncContextManager, contextmanager, asynccontextmanager
 
 import httpx
 
 from ._common import PREFIX, prepare, identifier
 from ..._types import NOT_GIVEN, Body, Query, Headers, NotGiven
 from ..._compat import cached_property
-from ..._models import FinalRequestOptions
 from ..._resource import SyncAPIResource, AsyncAPIResource
 from ..._response import (
     to_raw_response_wrapper,
@@ -37,16 +36,15 @@ def _session_path(krn_id: str, session_id: str) -> str:
     return f"{_sessions_path(krn_id)}/{identifier(session_id, 'session_id')}"
 
 
-def _attach_request(
+def _attach_options(
     client: KrutrimClient | AsyncKrutrimClient,
     *,
-    path: str,
     x_region: str,
     output_cursor: int | NotGiven,
     extra_headers: Headers | None,
     extra_query: Query | None,
     timeout: float | httpx.Timeout | None | NotGiven,
-) -> tuple[httpx.Request, float | httpx.Timeout | None]:
+) -> tuple[Query, float | httpx.Timeout | None]:
     _, options = prepare(
         client,
         action="shell_sessions.attach",
@@ -59,8 +57,24 @@ def _attach_request(
         timeout=timeout,
         unsafe=True,
     )
-    request = client._build_request(FinalRequestOptions.construct(method="get", url=path, **options))
-    return request, client.timeout if isinstance(timeout, NotGiven) else timeout
+    return options.get("params", {}), client.timeout if isinstance(timeout, NotGiven) else timeout
+
+
+def _ticket_attach_url(client: KrutrimClient | AsyncKrutrimClient, ticket_url: str, params: Query) -> str:
+    base_url = client.base_url
+    try:
+        url = httpx.URL(ticket_url)
+        if url.is_relative_url and ticket_url.startswith("/") and not ticket_url.startswith("//"):
+            url = base_url.join(url).copy_with(scheme="wss" if base_url.scheme == "https" else "ws")
+    except httpx.InvalidURL:
+        raise ValueError("The shell session ticket did not contain a valid WebSocket URL") from None
+    if url.scheme not in ("ws", "wss") or not url.host or url.userinfo or url.fragment:
+        raise ValueError("The shell session ticket did not contain a valid WebSocket URL")
+    # Keep server-supplied query parameters, including the one-use ticket.
+    query = {name: value for name, value in params.items() if name == "output_cursor" or name not in url.params}
+    if query:
+        url = url.copy_merge_params(client.qs.stringify(cast(Mapping[str, Any], query)))
+    return str(url)
 
 
 class ShellSessionsResource(SyncAPIResource):
@@ -220,14 +234,16 @@ class ShellSessionsResource(SyncAPIResource):
         extra_query: Query | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> AbstractContextManager[WebSocketSession]:
-        """Open an authenticated WebSocket context. Closing it detaches the shell.
+        """Issue a fresh ticket on context entry and connect to its WebSocket URL.
 
         Install krutrim-client[shell-sessions] to use this method. Specify an
         output cursor to replay scrollback, or omit it to attach at the live tail.
+        Extra headers apply to the ticket request. Closing the context detaches
+        the shell.
         """
-        request, effective_timeout = _attach_request(
+        _session_path(krn_id, session_id)
+        query, effective_timeout = _attach_options(
             self._client,
-            path=_session_path(krn_id, session_id) + "/attach",
             x_region=x_region,
             output_cursor=output_cursor,
             extra_headers=extra_headers,
@@ -241,15 +257,21 @@ class ShellSessionsResource(SyncAPIResource):
                 raise
             raise ImportError("Install krutrim-client[shell-sessions] to attach to a shell session") from error
 
-        auth = self._client.custom_auth
-        return connect_ws(
-            str(request.url),
-            self._client._client,
-            headers=request.headers,
-            timeout=effective_timeout,
-            auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
-            follow_redirects=False,
-        )
+        @contextmanager
+        def connect() -> Iterator[WebSocketSession]:
+            ticket = self.create_ticket(
+                krn_id=krn_id,
+                session_id=session_id,
+                x_region=x_region,
+                extra_headers=extra_headers,
+                timeout=timeout,
+            )
+            url = _ticket_attach_url(self._client, ticket.details.url, query)
+            # Use a separate HTTPX client so API auth, headers, and cookies stay on the API origin.
+            with connect_ws(url, timeout=effective_timeout, follow_redirects=False) as websocket:
+                yield websocket
+
+        return connect()
 
 
 class AsyncShellSessionsResource(AsyncAPIResource):
@@ -409,14 +431,16 @@ class AsyncShellSessionsResource(AsyncAPIResource):
         extra_query: Query | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> AbstractAsyncContextManager[AsyncWebSocketSession]:
-        """Open an authenticated WebSocket context. Closing it detaches the shell.
+        """Issue a fresh ticket on context entry and connect to its WebSocket URL.
 
         Install krutrim-client[shell-sessions] to use this method. Specify an
         output cursor to replay scrollback, or omit it to attach at the live tail.
+        Extra headers apply to the ticket request. Closing the context detaches
+        the shell.
         """
-        request, effective_timeout = _attach_request(
+        _session_path(krn_id, session_id)
+        query, effective_timeout = _attach_options(
             self._client,
-            path=_session_path(krn_id, session_id) + "/attach",
             x_region=x_region,
             output_cursor=output_cursor,
             extra_headers=extra_headers,
@@ -430,15 +454,21 @@ class AsyncShellSessionsResource(AsyncAPIResource):
                 raise
             raise ImportError("Install krutrim-client[shell-sessions] to attach to a shell session") from error
 
-        auth = self._client.custom_auth
-        return aconnect_ws(
-            str(request.url),
-            self._client._client,
-            headers=request.headers,
-            timeout=effective_timeout,
-            auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
-            follow_redirects=False,
-        )
+        @asynccontextmanager
+        async def connect() -> AsyncIterator[AsyncWebSocketSession]:
+            ticket = await self.create_ticket(
+                krn_id=krn_id,
+                session_id=session_id,
+                x_region=x_region,
+                extra_headers=extra_headers,
+                timeout=timeout,
+            )
+            url = _ticket_attach_url(self._client, ticket.details.url, query)
+            # Use a separate HTTPX client so API auth, headers, and cookies stay on the API origin.
+            async with aconnect_ws(url, timeout=effective_timeout, follow_redirects=False) as websocket:
+                yield websocket
+
+        return connect()
 
 
 class ShellSessionsResourceWithRawResponse:

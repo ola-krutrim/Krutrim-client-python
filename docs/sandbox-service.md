@@ -768,7 +768,10 @@ the attach connection detaches the session. It can be reattached using the
 same session ID while the shell is running.
 
 Install `krutrim-client[shell-sessions]` to use the SDK's WebSocket context
-manager. The async client uses `async with` on `attach` and awaits frame I/O.
+manager. On entry, `attach` requests a fresh ticket and connects to the WebSocket
+URL returned by the service. The API bearer token, cookies, and extra headers
+are confined to the ticket request. The WebSocket connection uses a separate
+HTTPX client. The async client uses `async with` on `attach` and awaits frame I/O.
 
 ```python
 session = client.sandbox.shell_sessions.create(

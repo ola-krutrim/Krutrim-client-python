@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from krutrim_client import ConflictError, KrutrimClient, AsyncKrutrimClient
+from krutrim_client import ConflictError, KrutrimClient, AsyncKrutrimClient, InternalServerError
 from krutrim_client.types.sandbox_service import (
     FileEntry,
     ExecResult,
@@ -334,32 +334,86 @@ async def test_network_update_applies_inline_and_propagates_conflict(async_mode:
 
 
 @pytest.mark.parametrize("async_mode", [False, True])
-async def test_shell_attach_uses_authenticated_upgrade(async_mode: bool) -> None:
+@pytest.mark.parametrize("relative", [False, True])
+async def test_shell_attach_uses_fresh_ticket_on_entry(async_mode: bool, relative: bool) -> None:
     pytest.importorskip("httpx_ws")
+    calls = 0
+    origin = "wss://edge.sandbox.test"
 
-    def no_request(_: httpx.Request) -> httpx.Response:
-        pytest.fail("Expected the WebSocket adapter")
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.method == "POST"
+        assert request.url == f"{BASE}{PATH}/shell-sessions/session-1/attach/ticket"
+        assert request.headers["authorization"] == "Bearer test"
+        assert request.headers["x-region"] == REGION
+        assert request.headers["x-api-header"] == "api-only"
+        assert "idempotency-key" not in request.headers
+        url = f"/ws/shell-session?ticket=kst_{calls}&route=edge"
+        details = {**TICKET, "ticket": f"kst_{calls}", "url": url if relative else origin + url}
+        return httpx.Response(201, json={"code": "success", "message": "ok", "details": details})
 
-    client = make_client(async_mode, no_request)
-    target = "httpx_ws.aconnect_ws" if async_mode else "httpx_ws.connect_ws"
+    client = make_client(async_mode, handler)
+    connector = "httpx_ws.aconnect_ws" if async_mode else "httpx_ws.connect_ws"
     try:
-        with patch(target) as connect:
-            connection = client.sandbox.shell_sessions.attach(
-                krn_id=KRN,
-                session_id="session-1",
-                x_region=REGION,
-                output_cursor=0,
-                timeout=30,
-            )
-            assert connection is connect.return_value
-            endpoint, transport = connect.call_args.args
-            assert endpoint == f"{BASE}{PATH}/shell-sessions/session-1/attach?output_cursor=0"
-            assert transport is client._client
-            headers = connect.call_args.kwargs["headers"]
-            assert headers["authorization"] == "Bearer test"
-            assert headers["x-region"] == REGION
-            assert "idempotency-key" not in headers
-            assert connect.call_args.kwargs["follow_redirects"] is False
+        with patch(connector) as connect:
+            for number in (1, 2):
+                connection = client.sandbox.shell_sessions.attach(
+                    krn_id=KRN,
+                    session_id="session-1",
+                    x_region=REGION,
+                    output_cursor=0,
+                    extra_headers={"x-api-header": "api-only"},
+                    extra_query={"ticket": "ignored", "route": "ignored"} if relative else {"output_cursor": 12},
+                    timeout=30,
+                )
+                assert calls == number - 1
+                if async_mode:
+                    async with connection as ws:
+                        assert ws is connect.return_value.__aenter__.return_value
+                    connect.return_value.__aexit__.assert_awaited()
+                else:
+                    with connection as ws:
+                        assert ws is connect.return_value.__enter__.return_value
+                    connect.return_value.__exit__.assert_called()
+                assert calls == number
+                ws_origin = BASE.replace("https://", "wss://") if relative else origin
+                cursor = 0 if relative else 12
+                connect.assert_called_with(
+                    f"{ws_origin}/ws/shell-session?ticket=kst_{number}&route=edge&output_cursor={cursor}",
+                    timeout=30,
+                    follow_redirects=False,
+                )
+    finally:
+        if async_mode:
+            await client.close()
+        else:
+            client.close()
+
+
+@pytest.mark.parametrize("async_mode", [False, True])
+async def test_shell_attach_does_not_retry_ticket_failure(async_mode: bool) -> None:
+    pytest.importorskip("httpx_ws")
+    attempted: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempted.append(request)
+        return httpx.Response(503, json={"code": "unavailable", "message": "failed"})
+
+    client = make_client(async_mode, handler, max_retries=2)
+    connector = "httpx_ws.aconnect_ws" if async_mode else "httpx_ws.connect_ws"
+    try:
+        with patch(connector) as connect:
+            connection = client.sandbox.shell_sessions.attach(krn_id=KRN, session_id="session-1", x_region=REGION)
+            with pytest.raises(InternalServerError):
+                if async_mode:
+                    async with connection:
+                        pytest.fail("Expected ticket failure")
+                else:
+                    with connection:
+                        pytest.fail("Expected ticket failure")
+            assert len(attempted) == 1
+            connect.assert_not_called()
     finally:
         if async_mode:
             await client.close()
@@ -368,16 +422,33 @@ async def test_shell_attach_uses_authenticated_upgrade(async_mode: bool) -> None
 
 
 async def test_shell_attach_round_trip_and_disconnect() -> None:
+    websocket_module = pytest.importorskip("httpx_ws")
     transport_module = pytest.importorskip("httpx_ws.transport")
     received: list[str] = []
+    connect_ws = websocket_module.aconnect_ws
+
+    def issue_ticket(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == f"{PATH}/shell-sessions/session-1/attach/ticket"
+        assert request.headers["authorization"] == "Bearer test"
+        return httpx.Response(
+            201,
+            json={
+                "code": "success",
+                "message": "ok",
+                "details": {**TICKET, "url": "wss://edge.sandbox.test/ws/shell-session?ticket=kst_test"},
+            },
+        )
 
     async def shell(scope: Any, receive: Any, send: Any) -> None:
         assert scope["type"] == "websocket"
-        assert scope["path"] == f"{PATH}/shell-sessions/session-1/attach"
-        assert scope["query_string"] == b"output_cursor=12"
+        assert scope["path"] == "/ws/shell-session"
+        assert scope["query_string"] == b"ticket=kst_test&output_cursor=12"
         headers = dict(scope["headers"])
-        assert headers[b"authorization"] == b"Bearer test"
-        assert headers[b"x-region"] == REGION.encode()
+        assert headers[b"host"] == b"edge.sandbox.test"
+        assert b"authorization" not in headers
+        assert b"x-region" not in headers
+        assert b"cookie" not in headers
+        assert b"x-api-header" not in headers
         assert (await receive())["type"] == "websocket.connect"
         await send({"type": "websocket.accept"})
         await send({"type": "websocket.send", "text": '{"type":"ready"}'})
@@ -386,16 +457,24 @@ async def test_shell_attach_round_trip_and_disconnect() -> None:
         await send({"type": "websocket.send", "text": '{"type":"stdout","data":"/tmp"}'})
         received.append((await receive())["type"])
 
-    async with httpx.AsyncClient(transport=transport_module.ASGIWebSocketTransport(shell)) as transport:
-        client = AsyncKrutrimClient(api_key="test", base_url=BASE, http_client=transport)
-        async with client.sandbox.shell_sessions.attach(
-            krn_id=KRN,
-            session_id="session-1",
-            x_region=REGION,
-            output_cursor=12,
-        ) as ws:
-            assert await ws.receive_json(timeout=2) == {"type": "ready"}
-            await ws.send_json({"type": "input", "data": "pwd\n"})
-            assert await ws.receive_json(timeout=2) == {"type": "stdout", "data": "/tmp"}
+    websocket_client = httpx.AsyncClient(transport=transport_module.ASGIWebSocketTransport(shell))
+    api_client = httpx.AsyncClient(transport=httpx.MockTransport(issue_ticket), cookies={"api-cookie": "secret"})
+
+    def connect_to_edge(url: str, **options: Any) -> Any:
+        return connect_ws(url, websocket_client, **options)
+
+    async with websocket_client, api_client:
+        client = AsyncKrutrimClient(api_key="test", base_url=BASE, http_client=api_client)
+        with patch.object(websocket_module, "aconnect_ws", side_effect=connect_to_edge):
+            async with client.sandbox.shell_sessions.attach(
+                krn_id=KRN,
+                session_id="session-1",
+                x_region=REGION,
+                output_cursor=12,
+                extra_headers={"x-api-header": "api-only"},
+            ) as ws:
+                assert await ws.receive_json(timeout=2) == {"type": "ready"}
+                await ws.send_json({"type": "input", "data": "pwd\n"})
+                assert await ws.receive_json(timeout=2) == {"type": "stdout", "data": "/tmp"}
     # Older ASGI adapters expose the close frame as websocket.close.
     assert received in (["websocket.close"], ["websocket.disconnect"])
