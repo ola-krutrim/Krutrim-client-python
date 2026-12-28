@@ -2,11 +2,12 @@
 
 All notable changes to `krutrim_client` are recorded here.
 
-Changelog entries start at 0.8.5. See the
+Changelog entries start at 0.8.5. Dates are based on the first PyPI upload in UTC.
+See the
 [PyPI release history](https://pypi.org/project/krutrim-client/#history) for
 publication dates and distributions, including earlier versions.
 
-## 0.9.3
+## 0.9.3 — 2026-12-28
 
 ### Added
 
@@ -28,7 +29,7 @@ publication dates and distributions, including earlier versions.
 - Document the exact Sandbox region value, `In-Hyderabad-1`, and use it in the
   Sandbox examples. Correct the HTTPX timeout reference in the README.
 
-## 0.9.2
+## 0.9.2 — 2026-12-19
 
 ### Added
 
@@ -37,7 +38,7 @@ publication dates and distributions, including earlier versions.
 - Document in-place rollback, flavor-dependent VM state restoration, and snapshot
   retention. See the [snapshot guide](docs/sandbox-service.md#user-snapshots-and-rollback).
 
-## 0.9.1
+## 0.9.1 — 2026-12-16
 
 ### Fixed
 
@@ -78,6 +79,40 @@ The `/sandbox/v1` resources under `client.sandbox`, their raw/streaming wrappers
 `types.sandbox_service`, and service operation/stream exceptions remain available.
 Use explicit operation polling and deletion; client context exit only closes HTTP
 connections. See [the migration guide](docs/sandbox-migration.md).
+
+## 0.8.9 — 2026-11-13
+
+### Added
+
+- Introduced sync and async SDK support for the Sandbox service APIs under
+  `/sandbox/v1`, including lifecycle operations, operation polling, command
+  execution and SSE, files, templates, flavors, network policies, ports, and
+  terminal tickets.
+
+### Compatibility
+
+- Kept the legacy Sandbox APIs and handles available, and announced their
+  planned deprecation. See the [migration guide](docs/sandbox-migration.md).
+
+## 0.8.8 — 2026-10-26
+
+### Added
+
+- Added partial network policy updates to the legacy Sandbox API and its sync
+  and async handles. The response model gained `enforcement_status`.
+- Allowed a Sandbox TTL of `0` to disable automatic expiry.
+
+## 0.8.7 — 2026-10-22
+
+### Added
+
+- Added sync and async `client.sandbox.api.set_flavor()` to the legacy Sandbox
+  API, with raw and streaming response wrappers.
+- Documented the existing `set_ttl()` method alongside `set_flavor()`.
+
+## 0.8.6 — 2026-10-22
+
+- Updated the package and runtime version for the 0.8.6 distribution.
 
 ## 0.8.5 — 2026-10-21
 
