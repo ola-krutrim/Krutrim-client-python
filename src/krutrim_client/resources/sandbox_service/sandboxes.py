@@ -5,7 +5,7 @@ from typing_extensions import Literal
 
 import httpx
 
-from ._common import PREFIX, prepare, identifier
+from ._common import PREFIX, prepare, identifier, positive_seconds
 from ..._types import NOT_GIVEN, Body, Query, Headers, NotGiven
 from ..._compat import cached_property
 from ._streaming import SandboxExecStream, AsyncSandboxExecStream
@@ -23,8 +23,11 @@ from ...types.sandbox_service import (
     SandboxStatus,
     UsageResponse,
     SandboxResponse,
+    CreateExecParams,
     NetworkPolicyParams,
     SandboxListResponse,
+    SandboxStatsResponse,
+    SandboxMetricsResponse,
 )
 
 
@@ -48,13 +51,19 @@ class SandboxesResource(SyncAPIResource):
         ttl_seconds: int | NotGiven = NOT_GIVEN,
         env: Dict[str, str] | NotGiven = NOT_GIVEN,
         network: NetworkPolicyParams | NotGiven = NOT_GIVEN,
+        start_cmd: str | NotGiven = NOT_GIVEN,
+        exec: CreateExecParams | NotGiven = NOT_GIVEN,
         idempotency_key: str | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> SandboxResponse:
-        """POST /sandbox/v1/sandboxes. Returns immediately; poll the operation before dependent actions."""
+        """Create a sandbox and wait for it to become active.
+
+        Supply exec to run an initial command before the response is returned.
+        Configure the HTTP timeout to cover provisioning and command execution.
+        """
         body, options = prepare(
             self._client,
             action="sandboxes.create",
@@ -67,6 +76,8 @@ class SandboxesResource(SyncAPIResource):
                 "ttl_seconds": ttl_seconds,
                 "env": env,
                 "network": network,
+                "start_cmd": start_cmd,
+                "exec": exec,
             },
             query={},
             extra_headers=extra_headers,
@@ -367,6 +378,57 @@ class SandboxesResource(SyncAPIResource):
         )
         return self._post(f"{PREFIX}/sandboxes/{krn_id}/resize", cast_to=SandboxResponse, options=options, body=body)
 
+    def metrics(
+        self,
+        *,
+        x_region: str,
+        start_time: float | NotGiven = NOT_GIVEN,
+        end_time: float | NotGiven = NOT_GIVEN,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxMetricsResponse:
+        """Get account Sandbox activity in the region. Time bounds are Unix seconds."""
+        for name, value in (("start_time", start_time), ("end_time", end_time)):
+            if not isinstance(value, NotGiven):
+                positive_seconds(value, name)
+        _body, options = prepare(
+            self._client,
+            action="sandboxes.metrics",
+            x_region=x_region,
+            body={},
+            query={"start_time": start_time, "end_time": end_time},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+        )
+        return self._get(f"{PREFIX}/sandboxes/metrics", cast_to=SandboxMetricsResponse, options=options)
+
+    def stats(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxStatsResponse:
+        """Sample guest CPU, memory, process, network and disk stats for an active sandbox."""
+        krn_id = identifier(krn_id, "krn_id")
+        _body, options = prepare(
+            self._client,
+            action="sandboxes.stats",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+        )
+        return self._get(f"{PREFIX}/sandboxes/{krn_id}/stats", cast_to=SandboxStatsResponse, options=options)
+
     def usage(
         self,
         *,
@@ -493,13 +555,19 @@ class AsyncSandboxesResource(AsyncAPIResource):
         ttl_seconds: int | NotGiven = NOT_GIVEN,
         env: Dict[str, str] | NotGiven = NOT_GIVEN,
         network: NetworkPolicyParams | NotGiven = NOT_GIVEN,
+        start_cmd: str | NotGiven = NOT_GIVEN,
+        exec: CreateExecParams | NotGiven = NOT_GIVEN,
         idempotency_key: str | None = None,
         extra_headers: Headers | None = None,
         extra_query: Query | None = None,
         extra_body: Body | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> SandboxResponse:
-        """POST /sandbox/v1/sandboxes. Returns immediately; poll the operation before dependent actions."""
+        """Create a sandbox and wait for it to become active.
+
+        Supply exec to run an initial command before the response is returned.
+        Configure the HTTP timeout to cover provisioning and command execution.
+        """
         body, options = prepare(
             self._client,
             action="sandboxes.create",
@@ -512,6 +580,8 @@ class AsyncSandboxesResource(AsyncAPIResource):
                 "ttl_seconds": ttl_seconds,
                 "env": env,
                 "network": network,
+                "start_cmd": start_cmd,
+                "exec": exec,
             },
             query={},
             extra_headers=extra_headers,
@@ -826,6 +896,57 @@ class AsyncSandboxesResource(AsyncAPIResource):
             f"{PREFIX}/sandboxes/{krn_id}/resize", cast_to=SandboxResponse, options=options, body=body
         )
 
+    async def metrics(
+        self,
+        *,
+        x_region: str,
+        start_time: float | NotGiven = NOT_GIVEN,
+        end_time: float | NotGiven = NOT_GIVEN,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxMetricsResponse:
+        """Get account Sandbox activity in the region. Time bounds are Unix seconds."""
+        for name, value in (("start_time", start_time), ("end_time", end_time)):
+            if not isinstance(value, NotGiven):
+                positive_seconds(value, name)
+        _body, options = prepare(
+            self._client,
+            action="sandboxes.metrics",
+            x_region=x_region,
+            body={},
+            query={"start_time": start_time, "end_time": end_time},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+        )
+        return await self._get(f"{PREFIX}/sandboxes/metrics", cast_to=SandboxMetricsResponse, options=options)
+
+    async def stats(
+        self,
+        *,
+        krn_id: str,
+        x_region: str,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> SandboxStatsResponse:
+        """Sample guest CPU, memory, process, network and disk stats for an active sandbox."""
+        krn_id = identifier(krn_id, "krn_id")
+        _body, options = prepare(
+            self._client,
+            action="sandboxes.stats",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+        )
+        return await self._get(f"{PREFIX}/sandboxes/{krn_id}/stats", cast_to=SandboxStatsResponse, options=options)
+
     async def usage(
         self,
         *,
@@ -946,6 +1067,8 @@ class SandboxesResourceWithRawResponse:
         self.extend = to_raw_response_wrapper(resource.extend)
         self.resize = to_raw_response_wrapper(resource.resize)
         self.usage = to_raw_response_wrapper(resource.usage)
+        self.metrics = to_raw_response_wrapper(resource.metrics)
+        self.stats = to_raw_response_wrapper(resource.stats)
         self.exec = to_raw_response_wrapper(resource.exec)
         self.exec_stream = to_raw_response_wrapper(resource.exec_stream)
 
@@ -964,6 +1087,8 @@ class SandboxesResourceWithStreamingResponse:
         self.extend = to_streamed_response_wrapper(resource.extend)
         self.resize = to_streamed_response_wrapper(resource.resize)
         self.usage = to_streamed_response_wrapper(resource.usage)
+        self.metrics = to_streamed_response_wrapper(resource.metrics)
+        self.stats = to_streamed_response_wrapper(resource.stats)
         self.exec = to_streamed_response_wrapper(resource.exec)
         self.exec_stream = to_streamed_response_wrapper(resource.exec_stream)
 
@@ -982,6 +1107,8 @@ class AsyncSandboxesResourceWithRawResponse:
         self.extend = async_to_raw_response_wrapper(resource.extend)
         self.resize = async_to_raw_response_wrapper(resource.resize)
         self.usage = async_to_raw_response_wrapper(resource.usage)
+        self.metrics = async_to_raw_response_wrapper(resource.metrics)
+        self.stats = async_to_raw_response_wrapper(resource.stats)
         self.exec = async_to_raw_response_wrapper(resource.exec)
         self.exec_stream = async_to_raw_response_wrapper(resource.exec_stream)
 
@@ -1000,5 +1127,7 @@ class AsyncSandboxesResourceWithStreamingResponse:
         self.extend = async_to_streamed_response_wrapper(resource.extend)
         self.resize = async_to_streamed_response_wrapper(resource.resize)
         self.usage = async_to_streamed_response_wrapper(resource.usage)
+        self.metrics = async_to_streamed_response_wrapper(resource.metrics)
+        self.stats = async_to_streamed_response_wrapper(resource.stats)
         self.exec = async_to_streamed_response_wrapper(resource.exec)
         self.exec_stream = async_to_streamed_response_wrapper(resource.exec_stream)

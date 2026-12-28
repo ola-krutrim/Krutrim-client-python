@@ -15,7 +15,7 @@ from krutrim_client.types.sandbox_service import NetworkPolicyParams
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
-    parser.add_argument("--region", default="In-Bangalore-1")
+    parser.add_argument("--region", default="In-Hyderabad-1")
     parser.add_argument("--krn", required=True)
     parser.add_argument("--image", help="Optionally build and delete a customer template from this public amd64 image")
     args = parser.parse_args()

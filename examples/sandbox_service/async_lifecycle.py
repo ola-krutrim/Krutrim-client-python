@@ -65,7 +65,7 @@ async def run(base_url: str, region: str, flavor: str, template: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
-    parser.add_argument("--region", default="In-Bangalore-1")
+    parser.add_argument("--region", default="In-Hyderabad-1")
     parser.add_argument("--flavor", required=True)
     parser.add_argument("--template", default="python")
     args = parser.parse_args()

@@ -32,6 +32,14 @@ from .network import (
     NetworkResourceWithStreamingResponse,
     AsyncNetworkResourceWithStreamingResponse,
 )
+from .uploads import (
+    UploadsResource,
+    AsyncUploadsResource,
+    UploadsResourceWithRawResponse,
+    AsyncUploadsResourceWithRawResponse,
+    UploadsResourceWithStreamingResponse,
+    AsyncUploadsResourceWithStreamingResponse,
+)
 from .commands import (
     CommandsResource,
     AsyncCommandsResource,
@@ -82,6 +90,14 @@ from .operations import (
     AsyncOperationsResourceWithStreamingResponse,
 )
 from ..._resource import SyncAPIResource, AsyncAPIResource
+from .shell_sessions import (
+    ShellSessionsResource,
+    AsyncShellSessionsResource,
+    ShellSessionsResourceWithRawResponse,
+    AsyncShellSessionsResourceWithRawResponse,
+    ShellSessionsResourceWithStreamingResponse,
+    AsyncShellSessionsResourceWithStreamingResponse,
+)
 
 
 class SandboxResource(SyncAPIResource):
@@ -114,6 +130,10 @@ class SandboxResource(SyncAPIResource):
         return FilesResource(self._client)
 
     @cached_property
+    def uploads(self) -> UploadsResource:
+        return UploadsResource(self._client)
+
+    @cached_property
     def network(self) -> NetworkResource:
         return NetworkResource(self._client)
 
@@ -124,6 +144,10 @@ class SandboxResource(SyncAPIResource):
     @cached_property
     def terminal(self) -> TerminalResource:
         return TerminalResource(self._client)
+
+    @cached_property
+    def shell_sessions(self) -> ShellSessionsResource:
+        return ShellSessionsResource(self._client)
 
     @cached_property
     def with_raw_response(self) -> SandboxResourceWithRawResponse:
@@ -143,9 +167,11 @@ class SandboxResourceWithRawResponse:
         self.operations = OperationsResourceWithRawResponse(resource.operations)
         self.commands = CommandsResourceWithRawResponse(resource.commands)
         self.files = FilesResourceWithRawResponse(resource.files)
+        self.uploads = UploadsResourceWithRawResponse(resource.uploads)
         self.network = NetworkResourceWithRawResponse(resource.network)
         self.ports = PortsResourceWithRawResponse(resource.ports)
         self.terminal = TerminalResourceWithRawResponse(resource.terminal)
+        self.shell_sessions = ShellSessionsResourceWithRawResponse(resource.shell_sessions)
 
 
 class SandboxResourceWithStreamingResponse:
@@ -157,9 +183,11 @@ class SandboxResourceWithStreamingResponse:
         self.operations = OperationsResourceWithStreamingResponse(resource.operations)
         self.commands = CommandsResourceWithStreamingResponse(resource.commands)
         self.files = FilesResourceWithStreamingResponse(resource.files)
+        self.uploads = UploadsResourceWithStreamingResponse(resource.uploads)
         self.network = NetworkResourceWithStreamingResponse(resource.network)
         self.ports = PortsResourceWithStreamingResponse(resource.ports)
         self.terminal = TerminalResourceWithStreamingResponse(resource.terminal)
+        self.shell_sessions = ShellSessionsResourceWithStreamingResponse(resource.shell_sessions)
 
 
 class AsyncSandboxResource(AsyncAPIResource):
@@ -192,6 +220,10 @@ class AsyncSandboxResource(AsyncAPIResource):
         return AsyncFilesResource(self._client)
 
     @cached_property
+    def uploads(self) -> AsyncUploadsResource:
+        return AsyncUploadsResource(self._client)
+
+    @cached_property
     def network(self) -> AsyncNetworkResource:
         return AsyncNetworkResource(self._client)
 
@@ -202,6 +234,10 @@ class AsyncSandboxResource(AsyncAPIResource):
     @cached_property
     def terminal(self) -> AsyncTerminalResource:
         return AsyncTerminalResource(self._client)
+
+    @cached_property
+    def shell_sessions(self) -> AsyncShellSessionsResource:
+        return AsyncShellSessionsResource(self._client)
 
     @cached_property
     def with_raw_response(self) -> AsyncSandboxResourceWithRawResponse:
@@ -221,9 +257,11 @@ class AsyncSandboxResourceWithRawResponse:
         self.operations = AsyncOperationsResourceWithRawResponse(resource.operations)
         self.commands = AsyncCommandsResourceWithRawResponse(resource.commands)
         self.files = AsyncFilesResourceWithRawResponse(resource.files)
+        self.uploads = AsyncUploadsResourceWithRawResponse(resource.uploads)
         self.network = AsyncNetworkResourceWithRawResponse(resource.network)
         self.ports = AsyncPortsResourceWithRawResponse(resource.ports)
         self.terminal = AsyncTerminalResourceWithRawResponse(resource.terminal)
+        self.shell_sessions = AsyncShellSessionsResourceWithRawResponse(resource.shell_sessions)
 
 
 class AsyncSandboxResourceWithStreamingResponse:
@@ -235,6 +273,8 @@ class AsyncSandboxResourceWithStreamingResponse:
         self.operations = AsyncOperationsResourceWithStreamingResponse(resource.operations)
         self.commands = AsyncCommandsResourceWithStreamingResponse(resource.commands)
         self.files = AsyncFilesResourceWithStreamingResponse(resource.files)
+        self.uploads = AsyncUploadsResourceWithStreamingResponse(resource.uploads)
         self.network = AsyncNetworkResourceWithStreamingResponse(resource.network)
         self.ports = AsyncPortsResourceWithStreamingResponse(resource.ports)
         self.terminal = AsyncTerminalResourceWithStreamingResponse(resource.terminal)
+        self.shell_sessions = AsyncShellSessionsResourceWithStreamingResponse(resource.shell_sessions)

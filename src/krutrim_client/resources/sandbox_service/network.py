@@ -63,7 +63,11 @@ class NetworkResource(SyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> NetworkResponse:
-        """PUT /sandbox/v1/sandboxes/{krn_id}/network. Returns immediately; poll the operation before dependent actions."""
+        """Replace the network policy and wait for enforcement.
+
+        On success the API returns HTTP 200 with enforcement.status set to "applied".
+        Concurrent updates can supersede this request and return HTTP 409.
+        """
         krn_id = identifier(krn_id, "krn_id")
         body, options = prepare(
             self._client,
@@ -126,7 +130,11 @@ class AsyncNetworkResource(AsyncAPIResource):
         extra_body: Body | None = None,
         timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
     ) -> NetworkResponse:
-        """PUT /sandbox/v1/sandboxes/{krn_id}/network. Returns immediately; poll the operation before dependent actions."""
+        """Replace the network policy and wait for enforcement.
+
+        On success the API returns HTTP 200 with enforcement.status set to "applied".
+        Concurrent updates can supersede this request and return HTTP 409.
+        """
         krn_id = identifier(krn_id, "krn_id")
         body, options = prepare(
             self._client,

@@ -70,6 +70,69 @@ def _path(value: object, name: str, *, components: bool = False) -> None:
         raise ValueError("path components must not exceed 255 bytes")
 
 
+def _file_path(value: object, name: str, *, allow_root: bool) -> None:
+    _path(value, name, components=True)
+    path = cast(str, value)
+    path = path[:-1] if path != "/" and path.endswith("/") else path
+    if path == "/":
+        if not allow_root:
+            raise ValueError(f"{name} must not be /")
+    elif any(part in ("", ".", "..") for part in path[1:].split("/")):
+        raise ValueError(f"{name} must not contain traversal or repeated slashes")
+
+
+def _file_body(action: str, body: Dict[str, object]) -> None:
+    allow_root = action in ("files.stat", "files.list", "files.search")
+    paths = ("old_path", "new_path") if action == "files.rename" else ("path",)
+    for key in paths:
+        _file_path(body.get(key), key, allow_root=allow_root)
+    if action == "files.list" and "depth" in body:
+        _integer(body["depth"], "depth", 1, 2**32 - 1)
+    if action == "files.chmod":
+        _integer(body.get("mode"), "mode", 0, 0o7777)
+    if action == "files.search":
+        _text(body.get("pattern"), "pattern")
+        if "max_results" in body:
+            _integer(body["max_results"], "max_results", 1, 1000)
+        if "include" in body:
+            include = body["include"]
+            if not is_list(include) or any(not isinstance(glob, str) for glob in include):
+                raise ValueError("include must be a list of glob strings")
+    if action == "files.replace":
+        if not isinstance(body.get("old_text"), str) or body["old_text"] == "":
+            raise ValueError("old_text must be a non-empty string")
+        if "new_text" in body and not isinstance(body["new_text"], str):
+            raise ValueError("new_text must be a string")
+    for flag in ("parents", "recursive", "regex", "case_sensitive", "replace_all"):
+        if flag in body and type(body[flag]) is not bool:
+            raise ValueError(f"{flag} must be a boolean")
+
+
+def _shell_session_create(body: Dict[str, object]) -> None:
+    if "name" in body:
+        name = body["name"]
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name.strip().encode()) <= 64
+            or any(not (c.isalpha() or c.isdecimal() or c in "-_.") for c in name.strip())
+        ):
+            raise ValueError("name must be 1..64 bytes and use letters, digits, '-', '_' or '.'")
+    if "size" in body:
+        size = body["size"]
+        if not isinstance(size, Mapping):
+            raise ValueError("size must be an object containing cols and rows")
+        size = cast(Mapping[str, object], size)
+        for key in ("cols", "rows"):
+            _integer(size.get(key), f"size.{key}", 1, 1000)
+    if "shell" in body:
+        argv = body["shell"]
+        if not is_list(argv) or any(
+            not isinstance(arg, str) or not arg.strip() or any(unicodedata.category(c) == "Cc" for c in arg)
+            for arg in argv
+        ):
+            raise ValueError("shell must be a list of non-empty strings without control characters")
+
+
 def _network(value: object) -> None:
     if not isinstance(value, Mapping):
         raise ValueError("network must be an object")
@@ -107,6 +170,26 @@ def _network(value: object) -> None:
 
 
 def _validate(action: str, body: Dict[str, object], query: Dict[str, object]) -> None:
+    if action.startswith("files.") and action not in ("files.upload", "files.download"):
+        _file_body(action, body)
+    if action == "shell_sessions.create":
+        _shell_session_create(body)
+    if action == "shell_sessions.attach" and "output_cursor" in query:
+        _integer(query["output_cursor"], "output_cursor", 0, 2**64 - 1)
+    if action == "sandboxes.create":
+        if "start_cmd" in body:
+            start_cmd = body["start_cmd"]
+            if not isinstance(start_cmd, str) or len(start_cmd.encode()) > 4096 or "\x00" in start_cmd:
+                raise ValueError("start_cmd must be a string of at most 4096 bytes without NUL")
+        if "exec" in body:
+            initial_exec = body["exec"]
+            if not isinstance(initial_exec, Mapping):
+                raise ValueError("exec must be an object")
+            initial_exec = dict(cast(Mapping[str, object], initial_exec))
+            _text(initial_exec.get("cmd"), "exec.cmd")
+            if initial_exec.get("stream", False) is not False:
+                raise ValueError("exec.stream is not supported on create")
+            _validate("sandboxes.create_exec", initial_exec, {})
     for key, maximum in (
         ("limit", 200),
         ("offset", 2**63 - 1),
@@ -160,7 +243,12 @@ def _validate(action: str, body: Dict[str, object], query: Dict[str, object]) ->
         maximum_ttl = 2**63 - 1 if action == "sandboxes.fork" else 604800
         _integer(body["ttl_seconds"], "ttl_seconds", 60, maximum_ttl)
     if "timeout_seconds" in body:
-        maximum = 604800 if action == "commands.create" else 3600 if action == "sandboxes.exec_stream" else 120
+        maximum = {
+            "commands.create": 604800,
+            "sandboxes.exec_stream": 3600,
+            "sandboxes.exec": 600,
+            "sandboxes.create_exec": 60,
+        }.get(action, 120)
         _integer(body["timeout_seconds"], "timeout_seconds", 1, maximum)
     if "cwd" in body and body["cwd"] != "":
         _path(body["cwd"], "cwd")
@@ -193,7 +281,7 @@ def _validate(action: str, body: Dict[str, object], query: Dict[str, object]) ->
                 if action == "commands.create"
                 else ()
             )
-            if env_name.startswith(reserved):
+            if env_name.startswith(reserved) or (action == "sandboxes.create_exec" and env_name == "KRUTRIM_STDIN_B64"):
                 raise ValueError("env variable name uses a reserved prefix")
             total_bytes += len(env_name.encode()) + len(env_value.encode())
         if total_bytes > 32768:

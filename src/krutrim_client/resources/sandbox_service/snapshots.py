@@ -6,7 +6,7 @@ from typing import Dict
 import httpx
 
 from ._common import PREFIX, prepare, identifier
-from ..._types import NOT_GIVEN, Body, Query, Headers, NotGiven
+from ..._types import NOT_GIVEN, Body, Query, Headers, NoneType, NotGiven
 from ..._compat import cached_property
 from ..._resource import SyncAPIResource, AsyncAPIResource
 from ..._response import (
@@ -147,6 +147,35 @@ class SnapshotsResource(SyncAPIResource):
             f"{PREFIX}/sandboxes/{krn_id}/snapshots/{snapshot_id}", cast_to=SnapshotResponse, options=options
         )
 
+    def delete(
+        self,
+        *,
+        snapshot_id: str,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> None:
+        """Permanently delete a user snapshot. HTTP 204 returns None."""
+        krn_id = identifier(krn_id, "krn_id")
+        snapshot_id = identifier(snapshot_id, "snapshot_id")
+        _body, options = prepare(
+            self._client,
+            action="snapshots.delete",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return self._delete(f"{PREFIX}/sandboxes/{krn_id}/snapshots/{snapshot_id}", cast_to=NoneType, options=options)
+
     def rollback(
         self,
         *,
@@ -275,6 +304,37 @@ class AsyncSnapshotsResource(AsyncAPIResource):
             f"{PREFIX}/sandboxes/{krn_id}/snapshots/{snapshot_id}", cast_to=SnapshotResponse, options=options
         )
 
+    async def delete(
+        self,
+        *,
+        snapshot_id: str,
+        krn_id: str,
+        x_region: str,
+        idempotency_key: str | None = None,
+        extra_headers: Headers | None = None,
+        extra_query: Query | None = None,
+        timeout: float | httpx.Timeout | None | NotGiven = NOT_GIVEN,
+    ) -> None:
+        """Permanently delete a user snapshot. HTTP 204 returns None."""
+        krn_id = identifier(krn_id, "krn_id")
+        snapshot_id = identifier(snapshot_id, "snapshot_id")
+        _body, options = prepare(
+            self._client,
+            action="snapshots.delete",
+            x_region=x_region,
+            body={},
+            query={},
+            extra_headers=extra_headers,
+            extra_query=extra_query,
+            extra_body=None,
+            timeout=timeout,
+            mutation=True,
+            idempotency_key=idempotency_key,
+        )
+        return await self._delete(
+            f"{PREFIX}/sandboxes/{krn_id}/snapshots/{snapshot_id}", cast_to=NoneType, options=options
+        )
+
     async def rollback(
         self,
         *,
@@ -315,6 +375,7 @@ class SnapshotsResourceWithRawResponse:
         self.create = to_raw_response_wrapper(resource.create)
         self.list = to_raw_response_wrapper(resource.list)
         self.retrieve = to_raw_response_wrapper(resource.retrieve)
+        self.delete = to_raw_response_wrapper(resource.delete)
         self.rollback = to_raw_response_wrapper(resource.rollback)
 
 
@@ -323,6 +384,7 @@ class SnapshotsResourceWithStreamingResponse:
         self.create = to_streamed_response_wrapper(resource.create)
         self.list = to_streamed_response_wrapper(resource.list)
         self.retrieve = to_streamed_response_wrapper(resource.retrieve)
+        self.delete = to_streamed_response_wrapper(resource.delete)
         self.rollback = to_streamed_response_wrapper(resource.rollback)
 
 
@@ -331,6 +393,7 @@ class AsyncSnapshotsResourceWithRawResponse:
         self.create = async_to_raw_response_wrapper(resource.create)
         self.list = async_to_raw_response_wrapper(resource.list)
         self.retrieve = async_to_raw_response_wrapper(resource.retrieve)
+        self.delete = async_to_raw_response_wrapper(resource.delete)
         self.rollback = async_to_raw_response_wrapper(resource.rollback)
 
 
@@ -339,4 +402,5 @@ class AsyncSnapshotsResourceWithStreamingResponse:
         self.create = async_to_streamed_response_wrapper(resource.create)
         self.list = async_to_streamed_response_wrapper(resource.list)
         self.retrieve = async_to_streamed_response_wrapper(resource.retrieve)
+        self.delete = async_to_streamed_response_wrapper(resource.delete)
         self.rollback = async_to_streamed_response_wrapper(resource.rollback)

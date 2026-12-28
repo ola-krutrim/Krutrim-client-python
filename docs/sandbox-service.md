@@ -3,14 +3,16 @@
 Use an IAM bearer token with the existing `api_key` option or
 `KRUTRIMCLIENT_API_KEY`. Set the gateway **origin** as the client base URL; resource
 methods add `/sandbox/v1`. Use
-`https://cloud.olakrutrim.com` (the default API origin). Pass the sandbox's actual region as `x_region`
-on each call (for example, `In-Hyderabad-1`). The gateway establishes
+`https://cloud.olakrutrim.com` (the default API origin). On every Sandbox customer
+API call, pass `x_region="In-Hyderabad-1"`. The service accepts only that exact,
+case-sensitive value in the `x-region` header. The gateway establishes
 account/customer identity. The SDK does not send identity headers on your behalf
 or refresh expired tokens.
 
-This integration provides the Sandbox service customer HTTP APIs, SSE exec and
-terminal tickets. Admin, billing, identity/events, WebSocket clients and arbitrary
-port-proxy requests are outside this interface.
+This integration provides the Sandbox service customer HTTP APIs, SSE exec,
+terminal tickets, and optional WebSocket attach for stateful shell sessions.
+Admin, billing, identity/events, and arbitrary port-proxy requests are outside
+this interface.
 
 Version 0.9.0 removes the legacy `client.sandbox.create`, `connect`, `.api` and
 bound Sandbox handles following the 0.8.9 notice. Use the resources below and
@@ -24,20 +26,22 @@ closes HTTP connections; sandbox deletion and operation polling are explicit.
 All identifiers below are keyword arguments except the operation ID in `wait`.
 Use the returned `krn_id` for sandbox calls, not a sandbox name or internal ID.
 All HTTP methods also accept `extra_headers`, `extra_query`, and `timeout`;
-JSON mutation methods accept `extra_body`. Extra values override method values.
+JSON-body methods accept `extra_body`. Extra values override method values.
 
 | Resource under `client.sandbox` | Methods and main arguments |
 |---|---|
-| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network)`, `list(status, name, search, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
-| [`snapshots`](#user-snapshots-and-rollback) | `create(krn_id, label)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, snapshot_id)`, `rollback(krn_id, snapshot_id, snapshot_name, auto_restart)` |
+| `sandboxes` | `create(name, flavor, template/image, ttl_seconds, env, network, start_cmd, exec)`, `list(status, name, search, limit, offset)`, `retrieve(krn_id)`, `delete(krn_id)`, `start(krn_id)`, `stop(krn_id)`, `pause(krn_id)`, `resume(krn_id)`, `fork(krn_id, name, mode, ttl_seconds, wait)`, `extend(krn_id, ttl_seconds)`, `resize(krn_id, flavor)`, `usage(krn_id)`, `metrics(start_time, end_time)`, `stats(krn_id)`, `exec(krn_id, cmd, ...)`, `exec_stream(krn_id, cmd, ...)` |
+| [`snapshots`](#user-snapshots-and-rollback) | `create(krn_id, label)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, snapshot_id)`, `delete(krn_id, snapshot_id)`, `rollback(krn_id, snapshot_id, snapshot_name, auto_restart)` |
 | `templates` | `create(name, image, description)`, `list(limit, offset)`, `retrieve(template_id)`, `delete(template_id)` |
 | `flavors` | `list(limit, offset)` |
 | `operations` | `retrieve(operation_id)`, `wait(operation_id, timeout_seconds=600, poll_interval_seconds=2)` |
 | [`commands`](#background-commands) | `create(krn_id, cmd, cwd, env, user, timeout_seconds)`, `list(krn_id, limit, offset)`, `retrieve(krn_id, command_id, stdout_offset, stderr_offset, max_bytes)`, `kill(krn_id, command_id)` |
-| `files` | `upload(krn_id, path, content)`, `download(krn_id, path)` |
+| [`files`](#files-and-response-wrappers) | `upload`, `download`, `stat`, `list`, `mkdir`, `remove`, `rename`, `chmod`, `search`, `replace` |
+| [`uploads`](#resumable-uploads) | `create`, `list`, `retrieve`, `upload_part`, `complete`, `abort` |
 | [`network`](#network-policy-changes-and-enforcement) | `retrieve(krn_id)`, `update(krn_id, network)` |
 | `ports` | `expose(krn_id, port, access)`, `list(krn_id, limit, offset)`, `close(krn_id, port)` |
 | `terminal` | `create_ticket(krn_id)` |
+| [`shell_sessions`](#stateful-shell-sessions) | `create`, `list`, `retrieve`, `delete`, `create_ticket`, `attach` |
 
 Except where required by the method signature, omitted parameters use server
 defaults. Sandbox lists support exact `name` matching and case-insensitive name
@@ -81,8 +85,8 @@ including its async example. Start and stop remain available alongside those met
 
 ## Operations and lifecycle
 
-Create, pause, resume, start, stop, resize, delete, and network changes can enqueue
-work. Template builds also return an operation ID. Poll the operation rather than
+Pause, resume, start, stop, resize, and delete can enqueue work. Template builds
+also return an operation ID. Poll the operation rather than
 interpreting the envelope's success message as completion. `operations.wait`
 returns the final operation envelope on success and raises `SandboxOperationError`
 on failure. Its `.operation` contains the last response.
@@ -333,6 +337,50 @@ The existing `APIStatusError` hierarchy preserves `.body`, `.response`, and
 For example, insufficient balance (402) remains an `APIStatusError`; a command
 failure is reported in the successful exec result's `exit_code`.
 
+## Metrics and live stats
+
+`sandboxes.metrics` returns account activity for `x_region`, including counts
+by status, lifetime statistics, and quota use. Pass `start_time` and `end_time`
+as Unix seconds. The service defaults to the last 24 hours and accepts a
+window of up to seven days.
+
+`sandboxes.stats` samples guest CPU, memory, processes, network counters, and
+disk use for an active sandbox. Disk values can be absent when the guest
+cannot report them. CPU and network counters are cumulative since boot.
+
+```python
+activity = client.sandbox.sandboxes.metrics(x_region=region).details
+stats = client.sandbox.sandboxes.stats(krn_id=krn, x_region=region).details
+print(activity.concurrent_sandboxes, stats.memory_used_mib)
+```
+
+## Run an initial command during creation
+
+Pass `exec` to `sandboxes.create` to run a command once the sandbox reaches
+`ACTIVE`. HTTP 201 includes the result in `details.exec`. The command has a
+30-second default and accepts `timeout_seconds` from 1 to 60. Set the HTTP
+`timeout` to cover both provisioning and the command. Use `exec_stream` after
+creation to stream command output.
+
+```python
+created = client.sandbox.sandboxes.create(
+    x_region=region,
+    name="worker",
+    flavor=flavor,
+    exec={"cmd": "pwd", "timeout_seconds": 30},
+    timeout=120,
+)
+result = created.details.exec
+if result is not None:
+    print(result.exit_code, result.stdout)
+```
+
+If the initial command fails to start after the sandbox becomes active, the
+service still returns the sandbox with `details.exec.exit_code == -1` and an
+`error` message. Check `timed_out` and `oom_killed` on terminated commands.
+`start_cmd` optionally overrides the sandbox image or template startup command.
+The async SDK uses the same parameters and response.
+
 ## SSE exec
 
 ```python
@@ -358,7 +406,7 @@ execution timeout. The SDK never reconnects or re-executes a started stream.
 
 For async, await `exec_stream`, then use `async with stream` and `async for`.
 Use the stream context manager when breaking iteration early. Buffered exec
-supports up to 120 seconds; streamed exec supports up to 3600. `timeout_seconds`
+supports up to 600 seconds; streamed exec supports up to 3600. `timeout_seconds`
 is the guest execution budget; the usual `timeout` option controls HTTP I/O.
 
 ## Files and response wrappers
@@ -389,6 +437,75 @@ All HTTP methods offer both `resource.with_raw_response.method(...)` and
 `client.with_raw_response.sandbox...method(...)`, exposing response headers and
 `.parse()`. The matching `with_streaming_response` forms are context managers.
 These wrappers do not apply to `operations.wait`.
+
+### File metadata and directory operations
+
+`stat` returns `details.entry` and `list` returns `details.entries`. Both
+accept absolute guest paths, including `/`, and `list` defaults to depth 1.
+`mkdir`, `remove`, `rename`, `chmod`, and `replace` refuse the root path and
+accept `idempotency_key`. All eight JSON methods accept an optional Linux
+username or numeric UID in `user`.
+
+```python
+files = client.sandbox.files
+files.mkdir(krn_id=krn, x_region=region, path="/tmp/results")
+entry = files.stat(krn_id=krn, x_region=region, path="/tmp/results").details.entry
+entries = files.list(krn_id=krn, x_region=region, path="/tmp", depth=1).details.entries
+files.chmod(krn_id=krn, x_region=region, path="/tmp/results", mode=0o750)
+```
+
+`search` returns matches with path, line, column and text, plus a `truncated`
+indicator. Use `include` to pass globs and `max_results` to limit matches
+(1 to 1000). `replace` returns the path and number of replacements. Omit
+`new_text` to delete the matching text. The async Files resource provides the
+same methods.
+
+## Resumable uploads
+
+Use `client.sandbox.uploads` for large files. Start with `create` and keep the
+`upload_id`. Upload each zero-based part as raw bytes with `upload_part`.
+The SDK supplies `Content-Length`. Use the session's `part_size_bytes` to
+size each part, including the shorter final part.
+
+```python
+from pathlib import Path
+
+local = Path("results.tar")
+scope = {"krn_id": krn, "x_region": region}
+session = client.sandbox.uploads.create(
+    **scope, path="/tmp/results.tar", size_bytes=local.stat().st_size
+).details
+
+# Persist this ID. To resume, use the same ID and original file.
+upload_id = session.upload_id
+session_scope = {**scope, "upload_id": upload_id}
+session = client.sandbox.uploads.retrieve(**session_scope).details
+if session.status == "open":
+    with local.open("rb") as source:
+        for part in session.missing_parts:
+            offset = part * session.part_size_bytes
+            length = min(session.part_size_bytes, session.size_bytes - offset)
+            source.seek(offset)
+            chunk = source.read(length)
+            if len(chunk) != length:
+                raise OSError("The source file changed or could not be read")
+            client.sandbox.uploads.upload_part(**session_scope, part=part, content=chunk)
+    session = client.sandbox.uploads.complete(**session_scope, timeout=120).details
+
+if session.status != "completed":
+    raise RuntimeError(f"Upload is {session.status}")
+```
+
+The destination file becomes available after `complete` succeeds. An optional
+`sha256` on `create` verifies the whole file before replacement; an optional
+`sha256` on `upload_part` verifies a single part. Binary part requests do not
+retry automatically. After an interruption, call `retrieve` again and send
+only the parts in `missing_parts`. Use `list` to find active sessions and
+`abort` to release a session you no longer need.
+
+The current service defaults are a 5 GiB file limit, 64 MiB parts, and a
+six-hour session lifetime. Use the part size returned by your deployment.
+The async client has the same methods. Await each HTTP call.
 
 ## User snapshots and rollback
 
@@ -446,16 +563,37 @@ processes. Pass `auto_restart=False` to leave the sandbox `DOWN`.
 
 You may also target a snapshot by `snapshot_name`. If you pass both ID and
 name, the service checks that they refer to the same snapshot. Snapshot
-timestamps are Unix seconds.
+timestamps are Unix seconds. List and retrieve return `size_bytes=None` while
+the size is being calculated or unavailable. Display that value as unknown.
 
 The optional label is trimmed and accepts up to 128 characters without control
 characters. The service enforces the snapshot cap (five per sandbox by default,
 excluding failed snapshots) and reports `snapshot_limit_reached` on HTTP 409.
 Snapshots belong to the sandbox and do not survive sandbox deletion or host
-reboots. The API exposes neither deletion of individual snapshots nor periodic
-snapshot configuration. Create and rollback generate an idempotency key
-automatically. To retry the same action from a new SDK call, supply and reuse
-your own `idempotency_key`.
+reboots. Create, rollback, and delete generate an idempotency key automatically.
+To retry the same action from a new SDK call, supply and reuse your own
+`idempotency_key`.
+
+### Delete a user snapshot
+
+On a deployment that supports snapshot deletion, pass the user snapshot ID to
+`snapshots.delete`. Deletion is permanent. The service returns HTTP 204, and
+the SDK returns `None`. A successful delete immediately frees a slot for a
+snapshot that counted toward the sandbox's limit. Refresh the snapshot list
+afterward if you display it.
+
+```python
+client.sandbox.snapshots.delete(
+    krn_id=krn,
+    x_region=region,
+    snapshot_id=selected_snapshot_id,
+)
+```
+
+With `AsyncKrutrimClient`, await the same method. The SDK raises
+`BadRequestError` for HTTP 400, `NotFoundError` for a missing or already
+deleted snapshot, and `ConflictError` when the sandbox is busy or the snapshot
+is in use.
 
 ## Background commands
 
@@ -475,9 +613,8 @@ keyword-only. REST paths are relative to `/sandbox/v1`.
 ### Start a command and read its output
 
 The examples below assume a configured `KrutrimClient` named `client`, an existing
-active sandbox KRN in `krn`, and its region in `region` (for example,
-`"In-Hyderabad-1"` for an existing production sandbox there). Use the sandbox's
-actual gateway and region; the examples do not create a sandbox.
+active sandbox KRN in `krn`, and `region = "In-Hyderabad-1"`. Configure the client
+with the gateway for that sandbox. The examples use the existing sandbox.
 
 ```python
 import sys
@@ -591,131 +728,64 @@ individual rules. To restore platform defaults, pass
 with HTTP 400 `invalid_network_policy` ("egress is required") and leaves the
 existing policy in force. An empty policy is not a reset.
 
-Reset is asynchronous too: wait for the returned operation and confirm that
-`enforcement.status` is `applied` before relying on restored egress. Both `update`
-and `retrieve` return a typed `NetworkResponse` in which `details` contains:
-
-| Field | Meaning |
-|---|---|
-| `egress` | The policy's `default_action`, `allow`, and `deny` rules, when returned. |
-| `enforcement.status` | `pending`, `applied`, or `failed`, when enforcement information is returned. |
-| `enforcement.applied_at` | Optional application timestamp in Unix seconds. |
-| `operation_id` | Optional operation ID returned for an asynchronous policy change. |
-
-Enforcement is asynchronous. A successful update response acknowledges the
-change; it does **not** mean the policy has already been applied. A typical
-response has the following `details` (other envelope fields are omitted):
-
-```json
-{
-  "details": {
-    "egress": {
-      "default_action": "deny",
-      "allow": ["pypi.org", "files.pythonhosted.org"]
-    },
-    "enforcement": {"status": "pending"},
-    "operation_id": "<operation_id>"
-  }
-}
-```
-
-`enforcement` is an object: the status is `details.enforcement.status`, not a
-string value directly under `enforcement`. `pending` is expected while the change
-is being applied. Only `applied` confirms enforcement; `failed` must not be treated
-as success merely because it is no longer pending. Optional fields can be absent;
-missing enforcement information does not establish that a policy is applied.
-
-### Update, wait, and confirm enforcement
-
-This example changes the egress policy of the existing sandbox. Wait for any
-returned operation, then re-read the policy before depending on the new rules.
-The enforcement check remains explicit even after an operation succeeds.
+The service applies an update or reset before returning HTTP 200.
+The typed response has `details.enforcement.status == "applied"` and omits
+`operation_id`. Concurrent updates to the same sandbox can supersede an
+in-flight update and return HTTP 409. Serialize writes to a sandbox when
+ordering matters. After a conflict, use `network.retrieve` to see the current
+policy before choosing another update.
 
 ```python
-import time
-
 updated = client.sandbox.network.update(
     krn_id=krn,
     x_region=region,
-    network={
-        "egress": {
-            "default_action": "deny",
-            "allow": ["pypi.org", "files.pythonhosted.org"],
-        }
-    },
+    network={"egress": {"default_action": "deny", "allow": ["pypi.org"]}},
 )
-if updated.details.enforcement is not None:
-    print(updated.details.enforcement.status)  # Often "pending" initially.
-
-if updated.details.operation_id is not None:
-    client.sandbox.operations.wait(
-        updated.details.operation_id,
-        x_region=region,
-        timeout_seconds=60,
-        poll_interval_seconds=2,
-    )
-
-# This confirmation budget is separate from the operation wait above.
-confirm_until = time.monotonic() + 60
-while time.monotonic() < confirm_until:
-    current = client.sandbox.network.retrieve(krn_id=krn, x_region=region, timeout=10)
-    enforcement = current.details.enforcement
-    if enforcement is None:
-        raise RuntimeError("Enforcement status is unavailable; cannot confirm the policy is applied.")
-    if enforcement.status == "failed":
-        raise RuntimeError("Network policy enforcement failed.")
-    if enforcement.status == "applied":
-        print("Policy applied", enforcement.applied_at)
-        break
-    time.sleep(2)
-else:
-    raise TimeoutError("Policy is still pending; stopped waiting without cancelling the change.")
+print(updated.details.enforcement.status if updated.details.enforcement else None)
 ```
 
-The confirmation budget is checked between HTTP requests; `timeout` separately controls HTTP I/O. Serialize policy
-changes to the same sandbox while waiting and confirming, so another update does
-not replace the policy being checked.
+### Async network reset
 
-`operations.wait` returns the final operation envelope on success. It raises
-`SandboxOperationError` on operation failure or `SandboxOperationTimeoutError`
-when its total deadline expires. These exceptions are exported from
-`krutrim_client`; HTTP errors propagate through the usual HTTP exception classes.
-A timeout does not cancel the operation or revert the policy. If waiting fails,
-inspect the operation and re-read the policy before deciding whether to retry.
-If no operation ID is supplied, retrieve the policy to check enforcement directly.
-Alternatively, poll `operations.retrieve(operation_id=..., x_region=...)` yourself
-and inspect `response.details.state`.
-
-### Async network updates
-
-The async sequence is also update, wait, and retrieve. This example makes a
-single confirmation read; if it is still pending, it reports that explicitly
-rather than assuming the operation's success means enforcement is applied.
-For repeated confirmation reads, use a bounded loop and `await asyncio.sleep(2)`.
+Await `update` to restore platform defaults. Both clients use the same
+synchronous server contract.
 
 ```python
 async def restore_platform_network(async_client, krn, region):
-    updated = await async_client.sandbox.network.update(
+    return await async_client.sandbox.network.update(
         krn_id=krn, x_region=region, network={"egress": {"default_action": "default"}}
     )
-    if updated.details.operation_id is not None:
-        await async_client.sandbox.operations.wait(
-            updated.details.operation_id, x_region=region, timeout_seconds=60
-        )
-    current = await async_client.sandbox.network.retrieve(krn_id=krn, x_region=region)
-    enforcement = current.details.enforcement
-    if enforcement is None:
-        raise RuntimeError("Enforcement status is unavailable; policy application is unconfirmed.")
-    if enforcement.status == "failed":
-        raise RuntimeError("Network policy enforcement failed.")
-    if enforcement.status != "applied":
-        raise RuntimeError("Network policy is still pending; retrieve it again before relying on it.")
-    return current
 ```
 
 Domain rules enforce DNS and subsequent connections; a wildcard does not cover
 the bare domain. Private and other platform-blocked destinations remain
 restricted by the server.
+
+## Stateful shell sessions
+
+Create a persistent shell on an active sandbox with `shell_sessions.create`.
+Use `list` or `retrieve` to inspect sessions and `delete` to end one. Closing
+the attach connection detaches the session. It can be reattached using the
+same session ID while the shell is running.
+
+Install `krutrim-client[shell-sessions]` to use the SDK's WebSocket context
+manager. The async client uses `async with` on `attach` and awaits frame I/O.
+
+```python
+session = client.sandbox.shell_sessions.create(
+    krn_id=krn, x_region=region, name="dev", shell=["/bin/sh"],
+    size={"cols": 80, "rows": 24},
+)
+with client.sandbox.shell_sessions.attach(
+    krn_id=krn, x_region=region, session_id=session.details.session_id, output_cursor=0
+) as ws:
+    ready = ws.receive_json(timeout=10)
+    ws.send_json({"type": "input", "data": "pwd\n"})
+```
+
+Omit `output_cursor` for the live tail. To connect a separate WebSocket client
+or a browser, call `create_ticket` and use the returned `details.url` with
+the service's WebSocket origin if the URL is relative. The ticket is a
+credential valid for one connection within 60 seconds.
 
 ## Ports and terminals
 

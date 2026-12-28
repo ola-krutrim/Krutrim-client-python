@@ -47,6 +47,18 @@ class Port(BaseModel):
     """Credential URL returned only when a token port is exposed. Store it securely."""
 
 
+class ExecResult(BaseModel):
+    krn_id: Optional[str] = None
+    stdout: str
+    stderr: str
+    exit_code: int
+    duration_ms: float
+    timed_out: bool = False
+    truncated: bool = False
+    error: Optional[str] = None
+    oom_killed: bool = False
+
+
 class Sandbox(BaseModel):
     krn_id: str
     name: str
@@ -86,13 +98,15 @@ class Sandbox(BaseModel):
     network: Optional[NetworkPolicy] = None
     ports: Optional[List[Port]] = None
     timing_ms: Optional[Dict[str, float]] = None
+    exec: Optional[ExecResult] = None
 
 
 class Snapshot(BaseModel):
     id: str
     snapshot_type: str
     state: str
-    size_bytes: int
+    size_bytes: Optional[int]
+    """Bytes on disk, or None while the size is being calculated or unavailable."""
     created_at: float
     snapshot_name: Optional[str] = None
     origin: Optional[str] = None
@@ -160,16 +174,6 @@ class Flavor(BaseModel):
     region: str
 
 
-class ExecResult(BaseModel):
-    krn_id: Optional[str] = None
-    stdout: str
-    stderr: str
-    exit_code: int
-    duration_ms: float
-    timed_out: bool = False
-    truncated: bool = False
-
-
 class Command(BaseModel):
     command_id: str
     krn_id: str
@@ -198,6 +202,80 @@ class CommandOutput(BaseModel):
     stderr_size: int
 
 
+class SandboxStats(BaseModel):
+    krn_id: str
+    timestamp: float
+    cpu_count: int
+    cpu_used_pct: float
+    cpu_busy_seconds: float
+    cpu_total_seconds: float
+    memory_used_mib: float
+    memory_total_mib: float
+    processes: int
+    network_rx_bytes: int
+    network_tx_bytes: int
+    disk_used_mib: Optional[float] = None
+    disk_available_mib: Optional[float] = None
+    disk_total_mib: Optional[float] = None
+
+
+class SandboxLifetimeStats(BaseModel):
+    count: int
+    p50: float
+    p90: float
+    p95: float
+    p99: float
+    average: float
+    max: float
+
+
+class SandboxLifetimePoint(BaseModel):
+    krn_id: str
+    name: str
+    flavor: Optional[str] = None
+    template: Optional[str] = None
+    created_at: float
+    deleted_at: float
+    lifetime_seconds: float
+    active_seconds: float
+
+
+class SandboxQuotaUse(BaseModel):
+    sandboxes: int
+    vcpus: int
+    mem_mib: int
+
+
+class SandboxQuotaLimits(BaseModel):
+    sandboxes: Optional[int] = None
+
+
+class SandboxSizeLimits(BaseModel):
+    vcpus: Optional[int] = None
+    mem_mib: Optional[int] = None
+
+
+class SandboxQuota(BaseModel):
+    used: SandboxQuotaUse
+    limits: Optional[SandboxQuotaLimits] = None
+    per_sandbox_max: Optional[SandboxSizeLimits] = None
+
+
+class SandboxMetrics(BaseModel):
+    start_time: float
+    end_time: float
+    concurrent_sandboxes: int
+    sandboxes_by_status: Dict[str, int]
+    sandboxes_created: int
+    sandboxes_deleted: int
+    creation_rate_per_hour: float
+    active_seconds: float
+    lifetime_seconds: SandboxLifetimeStats
+    lifetime_points: List[SandboxLifetimePoint]
+    lifetime_points_truncated: bool
+    quota: SandboxQuota
+
+
 class FileUpload(BaseModel):
     name: str
     path: str
@@ -206,12 +284,103 @@ class FileUpload(BaseModel):
     type: Optional[str] = None
 
 
+class UploadSession(BaseModel):
+    upload_id: str
+    krn_id: str
+    path: str
+    status: Literal["open", "completing", "completed", "aborted", "failed"]
+    size_bytes: int
+    part_size_bytes: int
+    part_count: int
+    received_parts: List[int]
+    missing_parts: List[int]
+    created_at: float
+    expires_at: float
+    sha256: Optional[str] = None
+    result: Optional[FileUpload] = None
+    error: Optional[str] = None
+
+
+class UploadSessionList(BaseModel):
+    uploads: List[UploadSession]
+    total: int
+
+
+class UploadPart(BaseModel):
+    upload_id: str
+    part: int
+    size_bytes: int
+    sha256: str
+
+
+class FileEntry(BaseModel):
+    path: str
+    name: str
+    file_type: str
+    size_bytes: int
+    mode: int
+    modified_at: Optional[str] = None
+    owner_uid: int
+    owner_gid: int
+    symlink_target: Optional[str] = None
+    link_count: Optional[int] = None
+
+
+class FileStatDetails(BaseModel):
+    entry: FileEntry
+
+
+class FileListDetails(BaseModel):
+    entries: List[FileEntry]
+
+
+class FileOkDetails(BaseModel):
+    ok: bool
+
+
+class FileSearchMatch(BaseModel):
+    path: str
+    line: int
+    column: int
+    text: str
+
+
+class FileSearchDetails(BaseModel):
+    matches: List[FileSearchMatch]
+    truncated: bool
+
+
+class FileReplaceDetails(BaseModel):
+    path: str
+    replacements: int
+
+
+class ShellSession(BaseModel):
+    session_id: str
+    process_id: str
+    status: str
+    created_at: str
+    attached: bool
+    shell: str
+    name: Optional[str] = None
+    pid: Optional[int] = None
+    cwd: Optional[str] = None
+
+
+class ShellSessionListDetails(BaseModel):
+    sessions: List[ShellSession]
+
+
 class TerminalTicket(BaseModel):
     krn_id: str
     ticket: str
     url: str
     expires_at: str
     """RFC 3339 timestamp; unlike other service timestamps, this is a string."""
+
+
+class ShellSessionTicket(TerminalTicket):
+    session_id: str
 
 
 class UsageInterval(BaseModel):
@@ -364,6 +533,58 @@ class CommandOutputResponse(Envelope):
 
 class FileUploadResponse(Envelope):
     details: FileUpload
+
+
+class FileStatResponse(Envelope):
+    details: FileStatDetails
+
+
+class FileListResponse(Envelope):
+    details: FileListDetails
+
+
+class FileOpResponse(Envelope):
+    details: FileOkDetails
+
+
+class FileSearchResponse(Envelope):
+    details: FileSearchDetails
+
+
+class FileReplaceResponse(Envelope):
+    details: FileReplaceDetails
+
+
+class ShellSessionResponse(Envelope):
+    details: ShellSession
+
+
+class ShellSessionListResponse(Envelope):
+    details: ShellSessionListDetails
+
+
+class ShellSessionTicketResponse(Envelope):
+    details: ShellSessionTicket
+
+
+class SandboxStatsResponse(Envelope):
+    details: SandboxStats
+
+
+class SandboxMetricsResponse(Envelope):
+    details: SandboxMetrics
+
+
+class UploadSessionResponse(Envelope):
+    details: UploadSession
+
+
+class UploadSessionListResponse(Envelope):
+    details: UploadSessionList
+
+
+class UploadPartResponse(Envelope):
+    details: UploadPart
 
 
 class NetworkEnforcement(BaseModel):
